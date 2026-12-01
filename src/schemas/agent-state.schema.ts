@@ -76,6 +76,7 @@ export const ForecastRequestInputSchema = z.object({
   timezone: z.string().default("Asia/Seoul"),
   providedChart: ProvidedChartSchema.optional(),
   userMessage: z.string().optional(),
+  priorMaskArm: z.enum(["with_prior", "masked"]).optional(),
 });
 
 export const VibeFortuneAgentStateSchema = z.object({
@@ -135,7 +136,7 @@ export const VibeFortuneAgentStateSchema = z.object({
   }).optional(),
 
   runtime: z.object({
-    provider: z.enum(["mock", "openai", "gemini", "anthropic"]),
+    provider: z.enum(["mock", "openai", "google", "gemini", "anthropic"]),
     startedAt: z.string(),
     nodeHistory: z.array(z.string()),
     retryCount: z.number(),

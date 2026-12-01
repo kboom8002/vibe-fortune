@@ -1,19 +1,20 @@
 'use client';
-import { useMemo, useEffect, useState } from 'react';
+import { useMemo, useEffect, useState, type ComponentType } from 'react';
 import Link from 'next/link';
-import { MapPin, Briefcase, Heart, Activity, GraduationCap, Shield, ArrowRight, Settings } from 'lucide-react';
+import { MapPin, Briefcase, Heart, Activity, GraduationCap, Shield, ArrowRight, Settings, Sparkles } from 'lucide-react';
+import { normalizePersonalContext } from '@/schemas/personal-context.schema';
 
 interface ContextMappingPanelProps {
-  personalContext?: any;
+  personalContext?: Record<string, unknown> | null;
 }
 
-const CONTEXT_TO_DOMAIN_MAP: Record<string, { domains: string[]; icon: any; label: string }> = {
+const CONTEXT_TO_DOMAIN_MAP: Record<string, { domains: string[]; icon: ComponentType<{ className?: string }>; label: string }> = {
   occupation: {
     domains: ['business_finance', 'reputation_branding'],
     icon: Briefcase,
     label: '직업',
   },
-  healthConcerns: {
+  healthConcern: {
     domains: ['health_recovery'],
     icon: Activity,
     label: '건강 우려',
@@ -23,15 +24,25 @@ const CONTEXT_TO_DOMAIN_MAP: Record<string, { domains: string[]; icon: any; labe
     icon: Heart,
     label: '관계 상태',
   },
-  financialGoals: {
+  financialGoal: {
     domains: ['business_finance', 'risk_legal_safety'],
     icon: Shield,
     label: '재정 목표',
   },
-  learningGoals: {
+  learningGoal: {
     domains: ['learning_writing_research'],
     icon: GraduationCap,
     label: '학습 목표',
+  },
+  currentProject: {
+    domains: ['business_finance', 'learning_writing_research'],
+    icon: Briefcase,
+    label: '현재 프로젝트',
+  },
+  brandingGoal: {
+    domains: ['reputation_branding'],
+    icon: Sparkles,
+    label: '브랜딩 목표',
   },
   lifePhilosophy: {
     domains: ['reputation_branding', 'relationship_love'],
@@ -58,36 +69,45 @@ const DOMAIN_COLORS: Record<string, string> = {
   risk_legal_safety: 'bg-zinc-500/10 text-zinc-300 border-zinc-500/20',
 };
 
-function truncateValue(value: any, maxLen = 24): string {
+function truncateValue(value: unknown, maxLen = 24): string {
   if (value === null || value === undefined) return '';
   const str = typeof value === 'string' ? value : JSON.stringify(value);
   return str.length > maxLen ? str.slice(0, maxLen) + '…' : str;
 }
 
 export function ContextMappingPanel({ personalContext: propContext }: ContextMappingPanelProps) {
-  const [localContext, setLocalContext] = useState<any>(null);
+  const [localContext, setLocalContext] = useState<Record<string, unknown> | null>(null);
 
   useEffect(() => {
     if (!propContext) {
-      try {
-        const stored = localStorage.getItem('personal-context');
-        if (stored) setLocalContext(JSON.parse(stored));
-      } catch { /* ignore parse errors */ }
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (cancelled) return;
+        try {
+          const stored = localStorage.getItem('personal-context');
+          if (stored) setLocalContext(JSON.parse(stored));
+        } catch { /* ignore parse errors */ }
+      });
+      return () => { cancelled = true; };
     }
   }, [propContext]);
 
-  const context = propContext || localContext;
+  const context = useMemo(() => {
+    const raw = propContext || localContext;
+    return raw ? normalizePersonalContext(raw) : null;
+  }, [propContext, localContext]);
 
   const mappedEntries = useMemo(() => {
     if (!context) return [];
+    const ctxRecord = context as Record<string, unknown>;
     return Object.entries(CONTEXT_TO_DOMAIN_MAP)
       .filter(([key]) => {
-        const val = context[key];
+        const val = ctxRecord[key];
         return val !== undefined && val !== null && val !== '';
       })
       .map(([key, config]) => ({
         key,
-        value: context[key],
+        value: ctxRecord[key],
         ...config,
       }));
   }, [context]);

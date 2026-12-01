@@ -118,6 +118,42 @@ const DEFAULT_REGISTRY_ENTRIES: PromptRegistryEntry[] = [
     safety_class: "S1",
     status: "active",
   },
+  {
+    prompt_id: "weekly_forecast_writer",
+    version: "0.2.0",
+    file: "prompts/weekly_forecast_writer.md",
+    purpose: "forecast",
+    output_schema: "WeeklyForecastOutputSchema",
+    safety_class: "S1",
+    status: "active",
+  },
+  {
+    prompt_id: "monthly_forecast_writer",
+    version: "0.2.0",
+    file: "prompts/monthly_forecast_writer.md",
+    purpose: "forecast",
+    output_schema: "MonthlyForecastOutputSchema",
+    safety_class: "S1",
+    status: "active",
+  },
+  {
+    prompt_id: "lifetime_fortune_writer",
+    version: "0.2.0",
+    file: "prompts/lifetime_fortune_writer.md",
+    purpose: "forecast",
+    output_schema: "LifetimeForecastResponseSchema",
+    safety_class: "S1",
+    status: "active",
+  },
+  {
+    prompt_id: "vibe_prescription",
+    version: "0.2.0",
+    file: "prompts/vibe_prescription.md",
+    purpose: "forecast",
+    output_schema: "VibePrescriptionSchema",
+    safety_class: "S1",
+    status: "active",
+  },
 ];
 
 let cachedRegistry: Map<string, PromptRegistryEntry> | null = null;
@@ -172,9 +208,9 @@ export function loadPrompt(name: string): PromptVersion {
   const registry = getPromptRegistry();
   const meta = registry.get(name);
   const relativeFile = meta?.file || `prompts/${name}.md`;
-  const filePath = path.isAbsolute(relativeFile)
-    ? relativeFile
-    : path.join(process.cwd(), relativeFile);
+  // Statically scope filesystem read to prompts/ subfolder to avoid Turbopack NFT full-repo tracing
+  const fileName = path.basename(relativeFile);
+  const filePath = path.join(process.cwd(), "prompts", fileName);
 
   let content: string;
   try {
@@ -224,4 +260,9 @@ export function getPromptVersions(): Record<string, string> {
     versions[k] = v.version;
   });
   return versions;
+}
+
+export function clearPromptRegistryCache(): void {
+  promptCache.clear();
+  cachedRegistry = null;
 }

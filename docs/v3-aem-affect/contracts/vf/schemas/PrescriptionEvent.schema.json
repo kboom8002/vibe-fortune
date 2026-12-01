@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://answerbiz.kr/ns/contracts/vf/PrescriptionEvent.schema.json",
+  "title": "PrescriptionEvent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventType",
+    "prescriptionRef",
+    "stimulusRef",
+    "occurredAt"
+  ],
+  "properties": {
+    "eventType": {
+      "enum": [
+        "shown",
+        "confirm",
+        "decline"
+      ]
+    },
+    "prescriptionRef": {
+      "type": "string"
+    },
+    "stimulusRef": {
+      "type": "string"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "preferenceDelta": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": -0.3,
+        "maximum": 0.3
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "enum": [
+              "shown",
+              "decline"
+            ]
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "preferenceDelta"
+          ]
+        }
+      }
+    }
+  ]
+}

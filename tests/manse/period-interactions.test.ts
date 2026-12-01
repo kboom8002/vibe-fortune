@@ -1,3 +1,4 @@
+import type { HeavenlyStem, EarthlyBranch } from "../../src/lib/manse/constants";
 import { describe, it, expect } from "vitest";
 import { calculateChart, analyzePeriodInteractions } from "@/lib/manse";
 
@@ -13,8 +14,8 @@ describe("Period Interaction Engine", () => {
     // Day branch of 1990-05-01 is 寅.
     // 申 clashes with 寅. So a pillar with branch 申 should trigger a clash!
     const targetPillarClash = {
-      stem: "庚" as any,
-      branch: "申" as any,
+      stem: "庚" as HeavenlyStem,
+      branch: "申" as EarthlyBranch,
       label: "庚申",
     };
 
@@ -25,8 +26,8 @@ describe("Period Interaction Engine", () => {
     // Test a combination
     // 亥 combines with 寅. So a pillar with branch 亥 should trigger a combination!
     const targetPillarComb = {
-      stem: "辛" as any,
-      branch: "亥" as any,
+      stem: "辛" as HeavenlyStem,
+      branch: "亥" as EarthlyBranch,
       label: "辛亥",
     };
 

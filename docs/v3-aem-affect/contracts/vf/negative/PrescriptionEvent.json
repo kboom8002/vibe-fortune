@@ -1,0 +1,9 @@
+{
+  "eventType": "decline",
+  "prescriptionRef": "rx:1",
+  "stimulusRef": "reg:audio/ambient-0412",
+  "occurredAt": "2026-12-01T08:10:00+09:00",
+  "preferenceDelta": {
+    "d2": -0.1
+  }
+}

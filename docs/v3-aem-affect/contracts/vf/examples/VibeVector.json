@@ -1,0 +1,80 @@
+{
+  "axisSchemaVersion": "5.0-candidate-1",
+  "domainContext": "person",
+  "conformanceLevel": "L2",
+  "measurementRef": "internal:person_states/estimate",
+  "axes": {
+    "v1": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "v2": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "v3": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "s1": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "s2": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "s3": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "d1": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "d2": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "d3": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "c1": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "c2": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    },
+    "c3": {
+      "mean": 0.1,
+      "sd": 0.3,
+      "n": 1,
+      "source": "fused"
+    }
+  }
+}

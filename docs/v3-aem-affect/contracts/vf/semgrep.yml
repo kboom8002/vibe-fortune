@@ -1,0 +1,22 @@
+rules:
+- id: vf-product-no-research-schema
+  patterns: [{pattern-regex: '\bresearch\.[a-z_]+'}]
+  paths: {include: ["src/**"], exclude: ["src/research/**", "tests/**"]}
+  message: 제품 코드는 research 스키마를 참조하지 않는다 (ADR F-06).
+  languages: [ts, tsx, sql]
+  severity: ERROR
+- id: vf-no-person-state-serialize
+  patterns: [{pattern-regex: 'person_states|personState'}, {pattern-inside: "export async function (GET|POST)(...) { ... }"}]
+  message: 사람 상태는 API 응답에 직렬화하지 않는다 (ADR F-02, T-F2).
+  languages: [ts]
+  severity: ERROR
+- id: vf-no-llm-in-prescription-node
+  patterns: [{pattern-regex: '(openai|llm|chat\.completions|invoke)\('}, {pattern-inside: "function PrescriptionNode(...) { ... }"}]
+  message: PrescriptionNode는 결정론이다. LLM 호출 금지 (ADR F-03, T-F11).
+  languages: [ts]
+  severity: ERROR
+- id: vf-no-birth-in-research
+  patterns: [{pattern-regex: 'research\.[a-z_]*(birth|chart|manse)'}]
+  message: 출생 정보·차트를 research 스키마에 두지 않는다 (ADR F-06).
+  languages: [sql, ts]
+  severity: ERROR

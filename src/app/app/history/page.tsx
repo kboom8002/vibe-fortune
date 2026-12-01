@@ -5,15 +5,18 @@ import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
 import { Clock, FileText, TrendingUp, Calendar, CheckCircle2, ArrowRight } from "lucide-react";
 
+interface HistoryForecastItem { id: string; mode?: string; type?: string; targetDate?: string; createdAt?: string; created_at?: string; summary?: string; oneLineConclusion?: string; grade?: string; outputJson?: { summary?: string; oneLineConclusion?: string; grade?: string }; }
+interface HistoryReceiptItem { id: string; whatIDid?: string; whatILearned?: string; whatIDeferred?: string; nextAction?: string; createdAt?: string; created_at?: string; forecastOutputId?: string; }
+
 export default function HistoryPage() {
-  const [forecasts, setForecasts] = useState<any[]>([]);
-  const [runReceipts, setRunReceipts] = useState<any[]>([]);
+  const [forecasts, setForecasts] = useState<HistoryForecastItem[]>([]);
+  const [runReceipts, setRunReceipts] = useState<HistoryReceiptItem[]>([]);
   const [filter, setFilter] = useState<"all" | "forecasts" | "receipts">("all");
 
   useEffect(() => {
     const loadHistory = async () => {
-      let localForecasts: any[] = [];
-      let localReceipts: any[] = [];
+      let localForecasts: HistoryForecastItem[] = [];
+      let localReceipts: HistoryReceiptItem[] = [];
 
       try {
         const lastForecast = localStorage.getItem("last-forecast-request");
@@ -40,16 +43,16 @@ export default function HistoryPage() {
 
           if (apiForecasts.length > 0 || apiReceipts.length > 0) {
             // Merge DB records with local records avoiding duplicate IDs
-            const seenF = new Set(apiForecasts.map((f: any) => f.id));
+            const seenF = new Set(apiForecasts.map((f: HistoryForecastItem) => f.id));
             const mergedF = [
-              ...apiForecasts.map((f: any) => ({
+              ...apiForecasts.map((f: HistoryForecastItem) => ({
                 ...f,
                 type: f.mode || f.type || "daily",
               })),
               ...localForecasts.filter((lf) => !seenF.has(lf.id)),
             ];
 
-            const seenR = new Set(apiReceipts.map((r: any) => r.id));
+            const seenR = new Set(apiReceipts.map((r: HistoryReceiptItem) => r.id));
             const mergedR = [
               ...apiReceipts,
               ...localReceipts.filter((lr) => !seenR.has(lr.id)),
@@ -123,7 +126,7 @@ export default function HistoryPage() {
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setFilter(tab.key as any)}
+                onClick={() => setFilter(tab.key as "all" | "forecasts" | "receipts")}
                 className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
                   filter === tab.key
                     ? "bg-indigo-600/80 text-white"

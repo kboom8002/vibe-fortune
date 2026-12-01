@@ -96,3 +96,41 @@ prompts:
     output_schema: VibeCheckInSchema
     safety_class: S1
     status: active
+  - prompt_id: weekly_forecast_writer
+    version: 0.2.0
+    file: prompts/weekly_forecast_writer.md
+    purpose: forecast
+    model_role: structured_renderer
+    input_schema: ForecastWriterInputSchema
+    output_schema: WeeklyForecastOutputSchema
+    safety_class: S1
+    golden_tests: [QBS-W-001, QBS-W-002]
+    status: active
+  - prompt_id: monthly_forecast_writer
+    version: 0.2.0
+    file: prompts/monthly_forecast_writer.md
+    purpose: forecast
+    model_role: structured_renderer
+    input_schema: ForecastWriterInputSchema
+    output_schema: MonthlyForecastOutputSchema
+    safety_class: S1
+    golden_tests: [QBS-M-001, QBS-M-002]
+    status: active
+  - prompt_id: lifetime_fortune_writer
+    version: 0.2.0
+    file: prompts/lifetime_fortune_writer.md
+    purpose: forecast
+    model_role: lifetime_narrative
+    input_schema: LifetimeForecastInputSchema
+    output_schema: LifetimeForecastResponseSchema
+    safety_class: S1
+    status: active
+  - prompt_id: vibe_prescription
+    version: 0.2.0
+    file: prompts/vibe_prescription.md
+    purpose: forecast
+    model_role: sensory_prescription
+    input_schema: VibePrescriptionInputSchema
+    output_schema: VibePrescriptionSchema
+    safety_class: S1
+    status: active

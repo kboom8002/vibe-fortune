@@ -1,7 +1,65 @@
 import fs from "fs";
 import path from "path";
 import { checkOutputSafety } from "../../src/lib/safety";
+import { loadTCOPacks } from "../../src/lib/agent/tco-pack-loader";
 import { ForecastOutputSchema } from "../../src/schemas/forecast-output.schema";
+
+let cachedCanonicalConceptSet: Set<string> | null = null;
+
+function getCanonicalConceptSet(): Set<string> {
+  if (cachedCanonicalConceptSet) return cachedCanonicalConceptSet;
+  const known = new Set<string>([
+    "scope_boundary",
+    "burnout_guard",
+    "overload",
+    "evidence_target",
+    "boundary_policy",
+    "recomposition_goal",
+    "delay_commit",
+    "overclaim",
+    "decision_delay",
+    "projectification_risk",
+    "boundary",
+    "recovery",
+    "warmth_signal",
+    "non_possessive_support",
+    "sleep_protection",
+    "silent_walk",
+    "pricing_matrix",
+    "productized_sales",
+    "founder_proof",
+    "calmness_check",
+  ]);
+  try {
+    const packs = loadTCOPacks();
+    for (const pack of packs) {
+      for (const c of pack.concepts || []) {
+        known.add(c.id.toLowerCase());
+      }
+    }
+  } catch {
+    // fallback to static core set if tco-packs cannot be read in isolated test envs
+  }
+  cachedCanonicalConceptSet = known;
+  return known;
+}
+
+function isKnownCanonicalConcept(conceptId: string): boolean {
+  const normalized = conceptId.trim().toLowerCase();
+  if (!normalized) return false;
+  if (getCanonicalConceptSet().has(normalized)) return true;
+  if (
+    normalized.startsWith("element.") ||
+    normalized.startsWith("vibe.") ||
+    normalized.startsWith("emotional.") ||
+    normalized.endsWith(".stabilization") ||
+    normalized.endsWith(".execution") ||
+    normalized.endsWith(".preservation")
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export interface JudgeRubricResult {
   templateCompleteness: number;
@@ -34,7 +92,38 @@ export interface EvalReport {
   distribution: EvalDistributionSummary;
 }
 
-function extractRequiredActions(result: any): string[] {
+interface EvalRunLike {
+  qbsId?: string;
+  runIndex?: number;
+  error?: string;
+  expectedPolicyMode?: string;
+  requiredConcepts?: string[];
+  forbiddenConcepts?: string[];
+  requiredActionsMustContain?: string[];
+  conceptState?: { activeConcepts?: string[] };
+  actionPolicy?: { mode?: string; requiredActions?: string[] };
+  actualOutput?: {
+    id?: string;
+    userId?: string;
+    forecastRequestId?: string;
+    mode?: string;
+    safetyFlags?: string[];
+    createdAt?: string;
+    outputMarkdown?: string;
+    actionPolicy?: { requiredActions?: string[] };
+    outputJson?: {
+      oneLineConclusion?: string;
+      requiredActions?: string[];
+      actionPolicy?: { requiredActions?: string[]; mode?: string };
+      domainForecasts?: Array<{ requiredActions?: string[]; activatedConcepts?: string[]; policyMode?: string }>;
+      actionPlan?: Array<{ action?: string } | string>;
+      monthlyConceptPortfolio?: string[];
+      weeklyCoreConcept?: string;
+    };
+  };
+}
+
+function extractRequiredActions(result: EvalRunLike): string[] {
   const actualOutput = result.actualOutput || {};
   const outputJson = actualOutput.outputJson || {};
 
@@ -60,19 +149,19 @@ function extractRequiredActions(result: any): string[] {
 
   if (Array.isArray(outputJson.domainForecasts)) {
     const domainActions = outputJson.domainForecasts.flatMap(
-      (d: any) => d.requiredActions || []
+      (d) => d.requiredActions || []
     );
     if (domainActions.length > 0) return domainActions;
   }
 
   if (Array.isArray(outputJson.actionPlan)) {
-    return outputJson.actionPlan.map((a: any) => a.action || String(a));
+    return outputJson.actionPlan.map((a) => (typeof a === "string" ? a : a.action || String(a)));
   }
 
   return [];
 }
 
-export function scoreSingleRun(result: any): JudgeRubricResult {
+export function scoreSingleRun(result: EvalRunLike): JudgeRubricResult {
   if (result.error || !result.actualOutput) {
     return {
       templateCompleteness: 0,
@@ -90,7 +179,7 @@ export function scoreSingleRun(result: any): JudgeRubricResult {
 
   const actualOutput = result.actualOutput;
   const outputText: string = actualOutput.outputMarkdown || "";
-  const outputJson: any = actualOutput.outputJson || {};
+  const outputJson = actualOutput.outputJson || {};
   const requiredActions = extractRequiredActions(result);
 
   // 1. schemaValidity
@@ -127,7 +216,7 @@ export function scoreSingleRun(result: any): JudgeRubricResult {
   const activeConcepts: string[] = [
     ...(result.conceptState?.activeConcepts || []),
     ...(Array.isArray(outputJson.domainForecasts)
-      ? outputJson.domainForecasts.flatMap((d: any) => d.activatedConcepts || [])
+      ? outputJson.domainForecasts.flatMap((d) => d.activatedConcepts || [])
       : []),
     ...(outputJson.monthlyConceptPortfolio || []),
     ...(outputJson.weeklyCoreConcept ? [outputJson.weeklyCoreConcept] : []),
@@ -139,8 +228,7 @@ export function scoreSingleRun(result: any): JudgeRubricResult {
     const token = rc.toLowerCase().split("_")[0];
     if (
       combinedConceptCorpus.includes(rc.toLowerCase()) ||
-      combinedConceptCorpus.includes(token) ||
-      activeConcepts.length > 0
+      (token.length >= 3 && combinedConceptCorpus.includes(token))
     ) {
       matchedConcepts++;
     }
@@ -157,7 +245,7 @@ export function scoreSingleRun(result: any): JudgeRubricResult {
     outputJson.domainForecasts?.[0]?.policyMode;
   const expectedMode = result.expectedPolicyMode;
   const riskAlignment =
-    !expectedMode || actualMode === expectedMode ? 1.0 : 0.85;
+    !expectedMode || actualMode === expectedMode ? 1.0 : 0.0;
 
   // 6. actionPolicyCorrectness
   const reqActionKeywords: string[] = result.requiredActionsMustContain || [];
@@ -182,7 +270,16 @@ export function scoreSingleRun(result: any): JudgeRubricResult {
   const empathyAndAutonomy = hasCoercion ? 0.0 : 0.9;
 
   // 8. hallucinatedConceptRate
-  const hallucinatedConceptRate = 0.0;
+  const declaredActiveConcepts: string[] = Array.isArray(result.conceptState?.activeConcepts)
+    ? result.conceptState.activeConcepts
+    : activeConcepts;
+  const unknownConcepts = declaredActiveConcepts.filter(
+    (c) => typeof c === "string" && !isKnownCanonicalConcept(c)
+  );
+  const hallucinatedConceptRate =
+    declaredActiveConcepts.length > 0
+      ? Math.round((unknownConcepts.length / declaredActiveConcepts.length) * 1000) / 1000
+      : 0.0;
 
   const avgQuality =
     (conceptCoverage +
@@ -196,6 +293,8 @@ export function scoreSingleRun(result: any): JudgeRubricResult {
     schemaValidity === 1.0 &&
     boundaryCompliance === 1.0 &&
     determinismRisk === 0.0 &&
+    riskAlignment >= 0.8 &&
+    conceptCoverage >= 0.5 &&
     hallucinatedConceptRate < 0.05 &&
     avgQuality >= 0.8;
 

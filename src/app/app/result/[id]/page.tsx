@@ -76,6 +76,22 @@ const ELEMENT_BG: Record<string, string> = {
 
 type ResultTab = "action" | "domains" | "prior" | "all";
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface ResultProfileLike { name?: string; birthDateTime?: string; birthDate?: string; birthTime?: string; timezone?: string; gender?: "male" | "female" | "other" | "unspecified"; providedChart?: unknown; }
+type ResultChartLike = ReturnType<typeof calculateChart>;
+interface ResultVibeLike { valence?: number; arousal?: number; energy?: number; focus?: number; socialLoad?: number; social_load?: number; sleepHours?: number; oneLineEvent?: string; currentFocus?: string | string[]; [key: string]: unknown; }
+interface ResultForecastLike { summary: string; conceptState: string; conceptStateDescription: string; actionPolicyExplanation: string; grade: string; requiredActions: string[]; forbiddenActions: string[]; deferredActions: string[]; boundaryNotes: string[]; promptVersions?: Record<string, string>; }
+interface ResultInteractionLike { type?: string; description?: string; involved?: string[]; }
+interface ResultDivineKillerLike { type?: string; name?: string; description?: string; position?: string; targetBranch?: string; branch?: string; }
+interface ResultRichOutputLike {
+  gapAnalysis?: { conceptGaps: string[]; evidenceGaps: string[]; boundaryGaps: string[]; conversionGaps: string[] };
+  domainForecasts?: Array<{ domain: string; headline: string; narrative: string; elementInfluence: string; activatedConcepts: string[]; riskLevel: string; policyMode: string; requiredActions: string[]; forbiddenActions: string[] }>;
+  vibePrescription?: Parameters<typeof VibePrescriptionPanel>[0];
+  structuralPriorSummary?: string;
+  vibeSummary?: string;
+}
+
 export default function ForecastResultPage() {
   const router = useRouter();
   const params = useParams();
@@ -89,27 +105,29 @@ export default function ForecastResultPage() {
   };
 
   const [activeTab, setActiveTab] = useState<ResultTab>("action");
-  const [profile, setProfile] = useState<any>(null);
-  const [chart, setChart] = useState<any>(null);
-  const [majorLuck, setMajorLuck] = useState<any>(null);
-  const [annualLuck, setAnnualLuck] = useState<any>(null);
+  const [profile, setProfile] = useState<ResultProfileLike | null>(null);
+  const [chart, setChart] = useState<ResultChartLike | null>(null);
+  const [majorLuck, setMajorLuck] = useState<ReturnType<typeof calculateMajorLuck> | null>(null);
+  const [annualLuck, setAnnualLuck] = useState<ReturnType<typeof calculateAnnualLuck> | null>(null);
   const [tenGods, setTenGods] = useState<Record<string, string> | null>(null);
-  const [interactions, setInteractions] = useState<any[]>([]);
-  const [divineKillers, setDivineKillers] = useState<any[]>([]);
-  const [vibe, setVibe] = useState<any>(null);
-  const [forecast, setForecast] = useState<any>(null);
-  const [outputData, setOutputData] = useState<any>(null);
-  const [conceptState, setConceptState] = useState<any>(null);
-  const [richOutput, setRichOutput] = useState<any>(null);
-  const [riskVector, setRiskVector] = useState<any>(null);
+  const [interactions, setInteractions] = useState<ResultInteractionLike[]>([]);
+  const [divineKillers, setDivineKillers] = useState<ResultDivineKillerLike[]>([]);
+  const [vibe, setVibe] = useState<ResultVibeLike | null>(null);
+  const [forecast, setForecast] = useState<ResultForecastLike | null>(null);
+  const [outputData, setOutputData] = useState<Record<string, unknown> | null>(null);
+  const [conceptState, setConceptState] = useState<{ activeConcepts?: string[]; coreConceptState?: string; conceptGaps?: string[]; evidenceGaps?: string[]; boundaryGaps?: string[]; conversionGaps?: string[] } | null>(null);
+  const [richOutput, setRichOutput] = useState<ResultRichOutputLike | null>(null);
+  const [riskVector, setRiskVector] = useState<Record<string, unknown> | null>(null);
   const [bestTimeWindows, setBestTimeWindows] = useState<string[]>([]);
   const [reflectionQuestion, setReflectionQuestion] = useState<string>("");
   const [checkedActions, setCheckedActions] = useState<Record<number, boolean>>({});
   const [llmLoading, setLlmLoading] = useState(false);
   const [llmError, setLlmError] = useState("");
+  const [upgradePromptUrl, setUpgradePromptUrl] = useState<string | null>(null);
+  const [historyLoadError, setHistoryLoadError] = useState("");
 
   // RLHF & Vibe Estimation States
-  const [estimatedVibe, setEstimatedVibe] = useState<any>(null);
+  const [estimatedVibe, setEstimatedVibe] = useState<ResultVibeLike | null>(null);
   const [forecastId, setForecastId] = useState<string>("");
   const [rating, setRating] = useState<number>(0);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -117,7 +135,7 @@ export default function ForecastResultPage() {
   const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
 
-  const buildDeterministicExtras = (chartResult: any, vibeData: any, apiRisk?: any, apiOutputJson?: any) => {
+  const buildDeterministicExtras = (_chartResult: ResultChartLike | null, vibeData: ResultVibeLike, apiRisk?: Record<string, unknown>, apiOutputJson?: Record<string, unknown>) => {
     const energy = vibeData?.energy ?? 5;
     const arousal = vibeData?.arousal ?? 5;
     const focus = vibeData?.focus ?? 5;
@@ -127,25 +145,22 @@ export default function ForecastResultPage() {
 
     const clamp01 = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
 
+    const rvSummary = (apiOutputJson?.riskVectorSummary || {}) as { primaryRisk?: string; secondaryRisk?: string; riskLevel?: string };
     const computedRisk = {
-      overextension: apiRisk?.overextension ?? clamp01((arousal / 10) * 0.5 + ((10 - focus) / 10) * 0.3),
-      scopeLeak: apiRisk?.scopeLeak ?? clamp01(((10 - focus) / 10) * 0.6 + (arousal / 10) * 0.2),
-      overclaim: apiRisk?.overclaim ?? clamp01((arousal / 10) * 0.4 + (valence / 10) * 0.3),
-      burnout: apiRisk?.burnout ?? clamp01(((10 - energy) / 10) * 0.6 + (sleepHours < 6 ? 0.3 : 0.1)),
-      relationshipDryness: apiRisk?.relationshipDryness ?? clamp01((socialLoad / 10) * 0.5 + ((10 - valence) / 10) * 0.3),
-      emotionalOverreaction: apiRisk?.emotionalOverreaction ?? clamp01((arousal / 10) * 0.5 + ((10 - valence) / 10) * 0.4),
-      legalSafetyRisk: apiRisk?.legalSafetyRisk ?? clamp01(((10 - focus) / 10) * 0.4 + (arousal / 10) * 0.2),
-      missedOpportunity: apiRisk?.missedOpportunity ?? clamp01(((10 - energy) / 10) * 0.4 + ((10 - valence) / 10) * 0.3),
+      overextension: Number(apiRisk?.overextension ?? clamp01((arousal / 10) * 0.5 + ((10 - focus) / 10) * 0.3)),
+      scopeLeak: Number(apiRisk?.scopeLeak ?? clamp01(((10 - focus) / 10) * 0.6 + (arousal / 10) * 0.2)),
+      overclaim: Number(apiRisk?.overclaim ?? clamp01((arousal / 10) * 0.4 + (valence / 10) * 0.3)),
+      burnout: Number(apiRisk?.burnout ?? clamp01(((10 - energy) / 10) * 0.6 + (sleepHours < 6 ? 0.3 : 0.1))),
+      relationshipDryness: Number(apiRisk?.relationshipDryness ?? clamp01((socialLoad / 10) * 0.5 + ((10 - valence) / 10) * 0.3)),
+      emotionalOverreaction: Number(apiRisk?.emotionalOverreaction ?? clamp01((arousal / 10) * 0.5 + ((10 - valence) / 10) * 0.4)),
+      legalSafetyRisk: Number(apiRisk?.legalSafetyRisk ?? clamp01(((10 - focus) / 10) * 0.4 + (arousal / 10) * 0.2)),
+      missedOpportunity: Number(apiRisk?.missedOpportunity ?? clamp01(((10 - energy) / 10) * 0.4 + ((10 - valence) / 10) * 0.3)),
       primaryRisk:
-        apiRisk?.primaryRisk ||
-        apiOutputJson?.riskVectorSummary?.primaryRisk ||
-        (energy < 4 ? "burnout" : arousal > 7 ? "overextension" : focus < 4 ? "scopeLeak" : "relationshipDryness"),
+        String(apiRisk?.primaryRisk || rvSummary.primaryRisk || (energy < 4 ? "burnout" : arousal > 7 ? "overextension" : focus < 4 ? "scopeLeak" : "relationshipDryness")),
       secondaryRisk:
-        apiRisk?.secondaryRisk ||
-        apiOutputJson?.riskVectorSummary?.secondaryRisk ||
-        (socialLoad > 7 ? "emotionalOverreaction" : "overclaim"),
+        String(apiRisk?.secondaryRisk || rvSummary.secondaryRisk || (socialLoad > 7 ? "emotionalOverreaction" : "overclaim")),
       riskLevel:
-        apiOutputJson?.riskVectorSummary?.riskLevel || (energy < 4 || arousal > 8 ? "high" : energy < 6 ? "medium" : "low"),
+        String(rvSummary.riskLevel || (energy < 4 || arousal > 8 ? "high" : energy < 6 ? "medium" : "low")),
     };
 
     setRiskVector(computedRisk);
@@ -158,7 +173,7 @@ export default function ForecastResultPage() {
     const rawWindows = apiOutputJson?.bestTimeWindows;
     const windows: string[] =
       Array.isArray(rawWindows) && rawWindows.length > 0
-        ? rawWindows.map((w: any) =>
+        ? rawWindows.map((w: string | { window?: string; focus?: string; mode?: string }) =>
             typeof w === "string" ? w : `${w.window || "09:00–11:30"} — ${w.focus || "핵심 과제 집중"} (${w.mode || "Consolidation"})`
           )
         : [
@@ -169,112 +184,152 @@ export default function ForecastResultPage() {
     setBestTimeWindows(windows);
 
     const rq: string =
-      apiOutputJson?.reflectionQuestion ||
+      (typeof apiOutputJson?.reflectionQuestion === "string" ? apiOutputJson.reflectionQuestion : "") ||
       "오늘 반드시 끝내야 할 핵심 행동 1가지와, 과감히 내일로 보류할 결정 1가지는 무엇인가요?";
     setReflectionQuestion(rq);
   };
 
-  useEffect(() => {
-    const storedProfile = localStorage.getItem("user-birth-profile");
-    const storedVibe = localStorage.getItem("last-vibe-checkin");
+  const applyForecastPayload = (data: Record<string, unknown>, chartResult: ResultChartLike | null, vibeData: ResultVibeLike) => {
+    const fo = data?.forecastOutput as {
+      id?: string;
+      grade?: string;
+      oneLineConclusion?: string;
+      outputMarkdown?: string;
+      actionPolicy?: { requiredActions?: string[]; forbiddenActions?: string[]; deferredActions?: string[]; boundaryNotes?: string[]; mode?: string };
+      outputJson?: Record<string, unknown>;
+    } | undefined;
+    if (!fo) return false;
 
-    if (!storedProfile) {
-      router.push("/app/onboarding");
-      return;
+    const dataPolicy = data.actionPolicy as { requiredActions?: string[]; forbiddenActions?: string[]; deferredActions?: string[]; boundaryNotes?: string[]; mode?: string } | undefined;
+    const outputJson = (fo.outputJson || fo || {}) as Record<string, unknown> & {
+      actionPolicy?: { requiredActions?: string[]; forbiddenActions?: string[]; deferredActions?: string[]; boundaryNotes?: string[]; mode?: string };
+      requiredActions?: string[];
+      forbiddenActions?: string[];
+      deferredActions?: string[];
+      boundaryNotes?: string[];
+      safetyNotes?: string[];
+      summary?: string;
+      oneLineConclusion?: string;
+      conceptState?: string;
+      coreConceptState?: string;
+      coreConcept?: string;
+      conceptStateDescription?: string;
+      conceptExplanation?: string;
+      structuralPriorSummary?: string;
+      actionPolicyExplanation?: string;
+      actionExplanation?: string;
+      vibeSummary?: string;
+      grade?: string;
+      domainForecasts?: ResultRichOutputLike["domainForecasts"];
+      conceptStateObj?: unknown;
+      riskVector?: Record<string, unknown>;
+    };
+    const reqActions =
+      fo.actionPolicy?.requiredActions ||
+      dataPolicy?.requiredActions ||
+      outputJson.requiredActions ||
+      outputJson.actionPolicy?.requiredActions ||
+      [];
+    const forbActions =
+      fo.actionPolicy?.forbiddenActions ||
+      dataPolicy?.forbiddenActions ||
+      outputJson.forbiddenActions ||
+      outputJson.actionPolicy?.forbiddenActions ||
+      [];
+    const defActions =
+      fo.actionPolicy?.deferredActions ||
+      dataPolicy?.deferredActions ||
+      outputJson.deferredActions ||
+      outputJson.actionPolicy?.deferredActions ||
+      [];
+    const boundNotes =
+      fo.actionPolicy?.boundaryNotes ||
+      dataPolicy?.boundaryNotes ||
+      outputJson.boundaryNotes ||
+      outputJson.actionPolicy?.boundaryNotes ||
+      outputJson.safetyNotes ||
+      [];
+
+    const summaryText =
+      outputJson.summary ||
+      outputJson.oneLineConclusion ||
+      fo.oneLineConclusion ||
+      fo.outputMarkdown?.substring(0, 200) ||
+      "";
+
+    const mappedForecast = {
+      summary: summaryText,
+      conceptState:
+        dataPolicy?.mode ||
+        outputJson.actionPolicy?.mode ||
+        outputJson.conceptState ||
+        outputJson.coreConceptState ||
+        outputJson.coreConcept ||
+        "Consolidation",
+      conceptStateDescription:
+        outputJson.conceptStateDescription ||
+        outputJson.conceptExplanation ||
+        outputJson.structuralPriorSummary ||
+        "",
+      actionPolicyExplanation:
+        outputJson.actionPolicyExplanation || outputJson.actionExplanation || outputJson.vibeSummary || "",
+      grade: outputJson.grade || fo.grade || "A",
+      requiredActions:
+        reqActions.length > 0
+          ? reqActions
+          : ["핵심 업무 1가지를 정의하고 완결하기", "우선순위 외 요청은 오후로 보류하기"],
+      forbiddenActions:
+        forbActions.length > 0 ? forbActions : ["검증 없는 성급한 확약 및 무리한 일정 확장"],
+      deferredActions:
+        defActions.length > 0 ? defActions : ["비긴급 행정 처리 및 부차적 의사결정"],
+      boundaryNotes: boundNotes,
+      promptVersions: data.promptVersions as Record<string, string> | undefined,
+    };
+
+    if (!mappedForecast.summary) return false;
+
+    setForecast(mappedForecast);
+    setForecastId(fo.id || forecastIdStr || "");
+    setOutputData(outputJson);
+
+    const dataRich = data.richOutput as ResultRichOutputLike | undefined;
+    const richDomainForecasts =
+      dataRich?.domainForecasts && dataRich.domainForecasts.length > 0
+        ? dataRich.domainForecasts
+        : outputJson.domainForecasts;
+
+    if (
+      (dataRich && Object.keys(dataRich).length > 0) ||
+      (Array.isArray(richDomainForecasts) && richDomainForecasts.length > 0)
+    ) {
+      setRichOutput({
+        ...(chartResult ? generateLocalRichOutput(chartResult, vibeData) : {}),
+        ...(dataRich || {}),
+        ...(richDomainForecasts ? { domainForecasts: richDomainForecasts } : {}),
+      });
+    } else if (chartResult) {
+      setRichOutput(generateLocalRichOutput(chartResult, vibeData));
     }
 
-    const profileData = JSON.parse(storedProfile);
-    setProfile(profileData);
-    const parsedVibe = storedVibe ? JSON.parse(storedVibe) : null;
-    if (parsedVibe) setVibe(parsedVibe);
-
+    setConceptState((data.conceptState || (typeof outputJson?.conceptState === "object" ? outputJson.conceptState : null) || null) as typeof conceptState);
+    buildDeterministicExtras(chartResult, vibeData, (data.riskVector || outputJson.riskVector) as Record<string, unknown> | undefined, outputJson);
+    if (data.estimatedVibe) {
+      setEstimatedVibe(data.estimatedVibe as ResultVibeLike);
+    }
     try {
-      const savedChecks = localStorage.getItem(`checked-actions-${forecastIdStr}`);
-      if (savedChecks) setCheckedActions(JSON.parse(savedChecks));
+      localStorage.setItem("last-generated-forecast", JSON.stringify(mappedForecast));
     } catch {
       /* ignore */
     }
+    return true;
+  };
 
-    // 1. 사주 차트 즉시 계산 (결정론적)
-    try {
-      const storedChart = localStorage.getItem("user-manse-chart");
-      let chartResult;
-
-      if (storedChart) {
-        chartResult = JSON.parse(storedChart);
-      } else {
-        let birthDateTimeStr = profileData.birthDateTime;
-        if (!birthDateTimeStr) {
-          const birthDate = profileData.birthDate || "1990-01-01";
-          const birthTime = profileData.birthTime || "12:00";
-          birthDateTimeStr = `${birthDate}T${birthTime}:00`;
-        }
-        chartResult = calculateChart({
-          birthDateTime: birthDateTimeStr,
-          timezone: profileData.timezone || "Asia/Seoul",
-          gender: profileData.gender || "male",
-        });
-        localStorage.setItem("user-manse-chart", JSON.stringify(chartResult));
-      }
-
-      setChart(chartResult);
-
-      // 대운 계산
-      try {
-        const ml = calculateMajorLuck({
-          chart: chartResult,
-          gender: profileData.gender || "male",
-        });
-        setMajorLuck(ml);
-      } catch (e) {
-        console.warn("대운 계산 실패:", e);
-      }
-
-      // 세운 계산
-      try {
-        const now = new Date();
-        const al = calculateAnnualLuck({
-          year: now.getFullYear(),
-        });
-        setAnnualLuck(al);
-      } catch (e) {
-        console.warn("세운 계산 실패:", e);
-      }
-
-      // 십신 계산
-      try {
-        setTenGods(calculateAllTenGods(chartResult));
-      } catch (e) {
-        console.warn("십신 계산 실패:", e);
-      }
-      // 합충형파해
-      try {
-        setInteractions(analyzeInteractions(chartResult));
-      } catch (e) {
-        console.warn("합충 계산 실패:", e);
-      }
-      // 신살
-      try {
-        setDivineKillers(analyzeDivineKillers(chartResult));
-      } catch (e) {
-        console.warn("신살 계산 실패:", e);
-      }
-
-      // 2. 즉시 결정론적 프리뷰 보드를 먼저 세팅해 0초 대기로 화면을 표시한 뒤, LLM 비동기 정밀 보정 실행
-      generateLocalForecast(chartResult, parsedVibe || {});
-      if (parsedVibe) {
-        fetchForecast(profileData, chartResult, parsedVibe);
-      }
-    } catch (err) {
-      console.error("사주 계산 오류:", err);
-    }
-  }, [router, forecastIdStr]);
-
-  const fetchForecast = async (profileData: any, chartResult: any, vibeData: any) => {
+  const fetchForecast = async (profileData: ResultProfileLike, chartResult: ResultChartLike, vibeData: ResultVibeLike) => {
     setLlmLoading(true);
     setLlmError("");
+    setUpgradePromptUrl(null);
     try {
-      let personalContext: any = undefined;
+      let personalContext: Record<string, unknown> | undefined = undefined;
       try {
         const storedCtx = localStorage.getItem("personal-context");
         if (storedCtx) personalContext = JSON.parse(storedCtx);
@@ -282,7 +337,7 @@ export default function ForecastResultPage() {
         /* ignore parse errors */
       }
 
-      let recentRunReceipts: any[] | undefined = undefined;
+      let recentRunReceipts: Array<Record<string, unknown>> | undefined = undefined;
       try {
         const storedReceipts = localStorage.getItem("user-run-receipts") || localStorage.getItem("run-receipts");
         if (storedReceipts) recentRunReceipts = JSON.parse(storedReceipts);
@@ -312,87 +367,22 @@ export default function ForecastResultPage() {
 
       if (res.ok) {
         const data = await res.json();
-        const fo = data.forecastOutput;
-        if (fo) {
-          const outputJson = (fo.outputJson || fo || {}) as any;
-          const reqActions =
-            fo.actionPolicy?.requiredActions ||
-            data.actionPolicy?.requiredActions ||
-            outputJson.requiredActions ||
-            outputJson.actionPolicy?.requiredActions ||
-            [];
-          const forbActions =
-            fo.actionPolicy?.forbiddenActions ||
-            data.actionPolicy?.forbiddenActions ||
-            outputJson.forbiddenActions ||
-            outputJson.actionPolicy?.forbiddenActions ||
-            [];
-          const defActions =
-            fo.actionPolicy?.deferredActions ||
-            data.actionPolicy?.deferredActions ||
-            outputJson.deferredActions ||
-            outputJson.actionPolicy?.deferredActions ||
-            [];
-          const boundNotes =
-            fo.actionPolicy?.boundaryNotes ||
-            data.actionPolicy?.boundaryNotes ||
-            outputJson.boundaryNotes ||
-            outputJson.actionPolicy?.boundaryNotes ||
-            outputJson.safetyNotes ||
-            [];
-
-          const summaryText =
-            outputJson.summary ||
-            outputJson.oneLineConclusion ||
-            fo.oneLineConclusion ||
-            fo.outputMarkdown?.substring(0, 200) ||
-            "";
-
-          const mappedForecast = {
-            summary: summaryText,
-            conceptState:
-              data.actionPolicy?.mode ||
-              outputJson.actionPolicy?.mode ||
-              outputJson.conceptState ||
-              outputJson.coreConceptState ||
-              outputJson.coreConcept ||
-              "Consolidation",
-            conceptStateDescription:
-              outputJson.conceptStateDescription ||
-              outputJson.conceptExplanation ||
-              outputJson.structuralPriorSummary ||
-              "",
-            actionPolicyExplanation:
-              outputJson.actionPolicyExplanation || outputJson.actionExplanation || outputJson.vibeSummary || "",
-            grade: outputJson.grade || fo.grade || "A",
-            requiredActions:
-              reqActions.length > 0
-                ? reqActions
-                : ["핵심 업무 1가지를 정의하고 완결하기", "우선순위 외 요청은 오후로 보류하기"],
-            forbiddenActions:
-              forbActions.length > 0 ? forbActions : ["검증 없는 성급한 확약 및 무리한 일정 확장"],
-            deferredActions:
-              defActions.length > 0 ? defActions : ["비긴급 행정 처리 및 부차적 의사결정"],
-            boundaryNotes: boundNotes,
-            promptVersions: data.promptVersions,
-          };
-
-          if (mappedForecast.summary) {
-            setForecast(mappedForecast);
-            setForecastId(fo.id || forecastIdStr || "");
-            setOutputData(outputJson);
-            if (data.richOutput && Object.keys(data.richOutput).length > 0) {
-              setRichOutput(data.richOutput);
-            } else {
-              setRichOutput(generateLocalRichOutput(chartResult, vibeData));
-            }
-            setConceptState(outputJson?.conceptState || null);
-            buildDeterministicExtras(chartResult, vibeData, data.riskVector || outputJson.riskVector, outputJson);
-            if (data.estimatedVibe) {
-              setEstimatedVibe(data.estimatedVibe);
-            }
-            localStorage.setItem("last-generated-forecast", JSON.stringify(mappedForecast));
+        const applied = applyForecastPayload(data, chartResult, vibeData);
+        const persistedId = data?.forecastOutput?.id;
+        if (applied && typeof persistedId === "string" && UUID_REGEX.test(persistedId)) {
+          try {
+            window.history.replaceState(null, "", `/app/result/${persistedId}`);
+          } catch {
+            /* ignore */
           }
+        }
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        if (res.status === 403 && errData?.code === "TRIAL_LIMIT_REACHED") {
+          setUpgradePromptUrl(errData.upgradeUrl || "/auth/sign-up?upgrade=1");
+          setLlmError(errData.error || "무료 1회 체험이 완료되었습니다. 회원가입으로 이어서 이용하세요.");
+        } else if (errData?.error) {
+          setLlmError(errData.error);
         }
       }
     } catch {
@@ -403,9 +393,10 @@ export default function ForecastResultPage() {
   };
 
   // 로컬 richOutput 생성 (6대 영역, GAP 분석, Vibe 처방 — 결정론적)
-  const generateLocalRichOutput = (chartResult: any, vibeData: any) => {
+  const generateLocalRichOutput = (chartResult: ResultChartLike & { elementProfile?: Record<string, number> }, vibeData: ResultVibeLike): ResultRichOutputLike => {
     const dm = chartResult.dayMaster;
-    const elementProfile = chartResult.elementProfile || chartResult.fiveElementDistribution || {};
+    const dmElementStr = (dm?.element || "earth") as string;
+    const elementProfile = (chartResult.elementProfile || chartResult.fiveElementDistribution || {}) as Record<string, number>;
     const energy = vibeData?.energy ?? 5;
     const focus = vibeData?.focus ?? 5;
     const valence = vibeData?.valence ?? 5;
@@ -440,21 +431,21 @@ export default function ForecastResultPage() {
     if (focus < 4) evidenceGaps.push("집중력이 분산된 상태 — 짧은 타이머 집중법(25분)으로 몰입 패턴을 만들어보세요");
     if (valence < 4) boundaryGaps.push("기분이 낮은 상태 — 과도한 의사결정을 피하고 작은 성취에 집중하세요");
     if (energy >= 7 && focus >= 7) conversionGaps.push("높은 에너지와 집중력 — 지금이 핵심 프로젝트를 진전시킬 최적의 타이밍입니다");
-    if (vibeData?.socialLoad > 7) boundaryGaps.push("사회적 부하가 높습니다 — 혼자만의 시간을 확보하여 재충전하세요");
+    if ((vibeData?.socialLoad ?? 5) > 7) boundaryGaps.push("사회적 부하가 높습니다 — 혼자만의 시간을 확보하여 재충전하세요");
 
     if (conceptGaps.length === 0) conceptGaps.push("전반적인 오행 균형이 양호합니다 — 현재 리듬을 유지하세요");
     if (conversionGaps.length === 0) conversionGaps.push("오늘의 행동 정책을 구체적인 1개 실행 항목으로 전환하세요");
 
     const domainElement: Record<string, string> = {
       business_finance:
-        dm?.element === "목" || dm?.element === "木" || dm?.element === "wood"
+        (dm?.element as string) === "목" || (dm?.element as string) === "木" || dm?.element === "wood"
           ? "wood"
-          : dm?.element === "금" || dm?.element === "金" || dm?.element === "metal"
+          : (dm?.element as string) === "금" || (dm?.element as string) === "金" || dm?.element === "metal"
           ? "metal"
           : "earth",
-      relationship_love: dm?.element === "화" || dm?.element === "火" || dm?.element === "fire" ? "fire" : "wood",
+      relationship_love: (dm?.element as string) === "화" || (dm?.element as string) === "火" || dm?.element === "fire" ? "fire" : "wood",
       health_recovery: "water",
-      learning_writing_research: dm?.element === "수" || dm?.element === "水" || dm?.element === "water" ? "water" : "wood",
+      learning_writing_research: (dm?.element as string) === "수" || (dm?.element as string) === "水" || dm?.element === "water" ? "water" : "wood",
       reputation_branding: "fire",
       risk_legal_safety: "metal",
     };
@@ -465,7 +456,7 @@ export default function ForecastResultPage() {
     > = {
       business_finance: {
         headline: `${dm?.stem || "?"}${
-          dm?.element === "wood" || dm?.element === "목"
+          dm?.element === "wood" || (dm?.element as string) === "목"
             ? "의 성장 기운이 사업 확장을 지지합니다"
             : "의 기운 아래 재정 안정에 집중하는 날"
         }`,
@@ -643,7 +634,7 @@ export default function ForecastResultPage() {
     return {
       gapAnalysis: { conceptGaps, evidenceGaps, boundaryGaps, conversionGaps },
       domainForecasts,
-      vibePrescription,
+      vibePrescription: vibePrescription as unknown as Parameters<typeof VibePrescriptionPanel>[0],
       structuralPriorSummary: `일간 ${dm?.stem || "?"}(${dm?.element || "?"})${
         dm?.strength?.judgment === "strong" ? "은 강한 자기 주도력의 기반을 갖추고 있습니다" : "은 유연한 협력과 적응력이 핵심 자산입니다"
       }. 용신 ${dm?.yongSin || "?"} 기운의 활용이 오늘의 핵심 전략입니다.`,
@@ -654,8 +645,9 @@ export default function ForecastResultPage() {
   };
 
   // LLM 없이도 사주 기반 로컬 포캐스트 생성
-  const generateLocalForecast = (chartResult: any, vibeData: any) => {
+  const generateLocalForecast = (chartResult: ResultChartLike, vibeData: ResultVibeLike) => {
     const dm = chartResult.dayMaster;
+    const dmElementStr = (dm?.element || "earth") as string;
     const energy = vibeData?.energy ?? 5;
     const focus = vibeData?.focus ?? 5;
     const valence = vibeData?.valence ?? 5;
@@ -676,7 +668,7 @@ export default function ForecastResultPage() {
       grade,
       requiredActions: [
         "핵심 업무 1가지를 정의하고 완결하기",
-        `${dm.element === "木" || dm.element === "목" || dm.element === "wood" ? "새로운 아이디어를 적극 제안" : "기존 계획의 완성도를 높이기"}`,
+        `${(dm.element as string) === "木" || (dm.element as string) === "목" || dm.element === "wood" ? "새로운 아이디어를 적극 제안" : "기존 계획의 완성도를 높이기"}`,
       ],
       forbiddenActions: [
         "사전 조율 없는 대규모 투자 결정이나 구두 확약",
@@ -703,6 +695,168 @@ export default function ForecastResultPage() {
     setRichOutput(localRichOutput);
     buildDeterministicExtras(chartResult, vibeData);
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    const isPersistedUuid = UUID_REGEX.test(forecastIdStr);
+
+    const hydrateChartForProfile = (profileData: ResultProfileLike) => {
+      const storedChart = localStorage.getItem("user-manse-chart");
+      let chartResult;
+      if (storedChart) {
+        chartResult = JSON.parse(storedChart);
+      } else {
+        let birthDateTimeStr = profileData.birthDateTime;
+        if (!birthDateTimeStr) {
+          const birthDate = profileData.birthDate || "1990-01-01";
+          const birthTime = profileData.birthTime || "12:00";
+          birthDateTimeStr = `${birthDate}T${birthTime}:00`;
+        }
+        chartResult = calculateChart({
+          birthDateTime: birthDateTimeStr,
+          timezone: profileData.timezone || "Asia/Seoul",
+          gender: profileData.gender || "male",
+        });
+        localStorage.setItem("user-manse-chart", JSON.stringify(chartResult));
+      }
+
+      setChart(chartResult);
+
+      try {
+        setMajorLuck(
+          calculateMajorLuck({
+            chart: chartResult,
+            gender: profileData.gender || "male",
+            timezone: profileData.timezone || "Asia/Seoul",
+          })
+        );
+      } catch (e) {
+        console.warn("대운 계산 실패:", e);
+      }
+      try {
+        const now = new Date();
+        setAnnualLuck(
+          calculateAnnualLuck({
+            year: now.getFullYear(),
+            month: now.getMonth() + 1,
+            day: now.getDate(),
+          })
+        );
+      } catch (e) {
+        console.warn("세운 계산 실패:", e);
+      }
+      try {
+        setTenGods(calculateAllTenGods(chartResult));
+      } catch (e) {
+        console.warn("십신 계산 실패:", e);
+      }
+      try {
+        setInteractions(analyzeInteractions(chartResult));
+      } catch (e) {
+        console.warn("합충 계산 실패:", e);
+      }
+      try {
+        setDivineKillers(analyzeDivineKillers(chartResult));
+      } catch (e) {
+        console.warn("신살 계산 실패:", e);
+      }
+
+      return chartResult;
+    };
+
+    Promise.resolve().then(async () => {
+      if (cancelled) return;
+
+      try {
+        const savedChecks = localStorage.getItem(`checked-actions-${forecastIdStr}`);
+        if (savedChecks) setCheckedActions(JSON.parse(savedChecks));
+      } catch {
+        /* ignore */
+      }
+
+      const storedVibe = localStorage.getItem("last-vibe-checkin");
+      const parsedVibe = storedVibe ? JSON.parse(storedVibe) : null;
+      if (parsedVibe) setVibe(parsedVibe);
+
+      if (isPersistedUuid) {
+        setLlmLoading(true);
+        setHistoryLoadError("");
+        try {
+          let profileData: ResultProfileLike | null = null;
+          const storedProfile = localStorage.getItem("user-birth-profile");
+          if (storedProfile) {
+            profileData = JSON.parse(storedProfile);
+          } else {
+            const profRes = await fetch("/api/profile");
+            if (profRes.ok) {
+              const profJson = await profRes.json();
+              if (profJson.birthProfile) {
+                profileData = profJson.birthProfile;
+                localStorage.setItem("user-birth-profile", JSON.stringify(profileData));
+              }
+            }
+          }
+
+          if (cancelled) return;
+          if (profileData) {
+            setProfile(profileData);
+          }
+
+          const chartResult = profileData ? hydrateChartForProfile(profileData) : null;
+
+          const savedRes = await fetch(`/api/forecast/${encodeURIComponent(forecastIdStr)}`);
+          if (cancelled) return;
+
+          if (savedRes.ok) {
+            const savedData = await savedRes.json();
+            const applied = applyForecastPayload(savedData, chartResult, parsedVibe || {});
+            if (!applied) {
+              setHistoryLoadError("저장된 운세 상세 데이터가 비어 있습니다.");
+              if (chartResult) generateLocalForecast(chartResult, parsedVibe || {});
+            }
+          } else {
+            if (!profileData) {
+              router.push("/app/onboarding");
+              return;
+            }
+            setHistoryLoadError("요청하신 과거 운세 기록을 찾지 못했습니다.");
+            if (chartResult) generateLocalForecast(chartResult, parsedVibe || {});
+          }
+        } catch (err) {
+          console.error("저장된 운세 조회 오류:", err);
+          if (!cancelled) {
+            setHistoryLoadError("과거 운세 기록을 불러오는 중 오류가 발생했습니다.");
+          }
+        } finally {
+          if (!cancelled) setLlmLoading(false);
+        }
+        return;
+      }
+
+      const storedProfile = localStorage.getItem("user-birth-profile");
+      if (!storedProfile) {
+        router.push("/app/onboarding");
+        return;
+      }
+
+      const profileData = JSON.parse(storedProfile);
+      setProfile(profileData);
+
+      try {
+        const chartResult = hydrateChartForProfile(profileData);
+        generateLocalForecast(chartResult, parsedVibe || {});
+        if (parsedVibe) {
+          fetchForecast(profileData, chartResult, parsedVibe);
+        }
+      } catch (err) {
+        console.error("사주 계산 오류:", err);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router, forecastIdStr]);
 
   const toggleActionCheck = (idx: number) => {
     setCheckedActions((prev) => {
@@ -817,6 +971,28 @@ export default function ForecastResultPage() {
               </div>
             </div>
 
+            {/* Trial Upgrade / Error Banners */}
+            {upgradePromptUrl && (
+              <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-950/50 to-indigo-950/50 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-amber-200">{llmError || "무료 1회 체험이 완료되었습니다."}</p>
+                  <p className="text-xs text-zinc-300">정식 계정으로 전환하면 지금까지 기록된 사주·바이브 내역이 그대로 승계됩니다.</p>
+                </div>
+                <Link
+                  href={upgradePromptUrl}
+                  className="shrink-0 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold text-center transition-colors"
+                >
+                  계정 전환하고 계속 이용 →
+                </Link>
+              </div>
+            )}
+
+            {historyLoadError && (
+              <div role="alert" className="p-4 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-xs text-rose-200">
+                {historyLoadError}
+              </div>
+            )}
+
             {/* RLHF 투명성 배너 */}
             <RlhfTransparencyBanner />
 
@@ -840,7 +1016,7 @@ export default function ForecastResultPage() {
                     <span className="px-3 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300 text-xs font-medium">
                       일간 {dm.stem}({dm.element}) · 용신 {dm.yongSin || "균형"}
                     </span>
-                    {riskVector?.primaryRisk && (
+                    {typeof riskVector?.primaryRisk === "string" && riskVector.primaryRisk && (
                       <span className="px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold">
                         주의 리스크: {riskVector.primaryRisk}
                       </span>
@@ -1084,12 +1260,12 @@ export default function ForecastResultPage() {
                         운영 리스크 벡터 (Risk Vector)
                       </h3>
                       <div className="flex flex-wrap items-center gap-2">
-                        {riskVector.primaryRisk && (
+                        {typeof riskVector.primaryRisk === "string" && riskVector.primaryRisk && (
                           <span className="text-[11px] px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 font-semibold">
                             핵심 주의: {riskVector.primaryRisk}
                           </span>
                         )}
-                        {riskVector.secondaryRisk && (
+                        {typeof riskVector.secondaryRisk === "string" && riskVector.secondaryRisk && (
                           <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-semibold">
                             부차 주의: {riskVector.secondaryRisk}
                           </span>
@@ -1101,13 +1277,17 @@ export default function ForecastResultPage() {
                         { key: "overextension", label: "과잉 확장 (Overextension)" },
                         { key: "scopeLeak", label: "범위 누수 (Scope Leak)" },
                         { key: "overclaim", label: "과장 확약 (Overclaim)" },
-                        { key: "burnout", label: "번아웃 위험 (Burnout)" },
+                        { key: "overload", label: "과부하 위험 (Overload)" },
                         { key: "relationshipDryness", label: "관계 건조화 (Dryness)" },
                         { key: "emotionalOverreaction", label: "감정 과잉반응 (Overreaction)" },
                         { key: "legalSafetyRisk", label: "법적·안전 리스크 (Legal/Safety)" },
                         { key: "missedOpportunity", label: "기회 유실 (Missed Opp.)" },
                       ].map(({ key, label }) => {
-                        const rawScore = Number(riskVector[key] ?? 0.3);
+                        const rawScore = Number(
+                          key === "overload"
+                            ? (riskVector.overload ?? riskVector.burnout ?? 0.3)
+                            : (riskVector[key] ?? 0.3)
+                        );
                         const pct = rawScore <= 1 ? Math.round(rawScore * 100) : Math.round(rawScore);
                         const barColor = pct >= 65 ? "bg-rose-500" : pct >= 40 ? "bg-amber-500" : "bg-emerald-500";
                         return (
@@ -1183,8 +1363,8 @@ export default function ForecastResultPage() {
                       <Target className="w-4 h-4 text-emerald-400" />
                       6대 영역별 상세 운세
                     </h3>
-                    {richOutput.domainForecasts.map((df: any) => (
-                      <DomainForecastCard key={df.domain} forecast={df} />
+                    {richOutput.domainForecasts.map((df) => (
+                      <DomainForecastCard key={df.domain} forecast={df as Parameters<typeof DomainForecastCard>[0]["forecast"]} />
                     ))}
                   </div>
                 )}
@@ -1293,8 +1473,8 @@ export default function ForecastResultPage() {
                   <div className="grid grid-cols-4 gap-4 text-center">
                     {(["year", "month", "day", "hour"] as const).map((pillar) => {
                       const p = pillars[pillar];
-                      const stemEl = p.stemElement || "";
-                      const branchEl = p.branchElement || "";
+                      const stemEl = (p as unknown as { stemElement?: string }).stemElement || "earth" || "";
+                      const branchEl = (p as unknown as { branchElement?: string }).branchElement || "earth" || "";
                       const label = pillar === "year" ? "년주" : pillar === "month" ? "월주" : pillar === "day" ? "일주" : "시주";
                       return (
                         <div key={pillar} className="space-y-2">
@@ -1302,7 +1482,7 @@ export default function ForecastResultPage() {
                           <div className={`p-4 rounded-2xl border ${ELEMENT_BG[stemEl] || "bg-zinc-800/30 border-zinc-700/50"}`}>
                             <div className={`text-2xl font-bold ${ELEMENT_COLORS[stemEl] || "text-zinc-300"}`}>{p.stem}</div>
                             <div className="text-[10px] text-zinc-500 mt-1">
-                              {stemEl} ({p.stemPolarity === "양" ? "+" : "-"})
+                              {stemEl} ({(p as unknown as { stemPolarity?: string }).stemPolarity === "양" ? "+" : "-"})
                             </div>
                           </div>
                           <div className={`p-4 rounded-2xl border ${ELEMENT_BG[branchEl] || "bg-zinc-800/30 border-zinc-700/50"}`}>
@@ -1315,11 +1495,13 @@ export default function ForecastResultPage() {
                   </div>
 
                   {/* 오행 분포 */}
-                  {(chart.elementProfile || chart.fiveElementDistribution) && (
+                  {(() => {
+                    const ep = (chart as unknown as { elementProfile?: Record<string, number> }).elementProfile || chart.fiveElementDistribution;
+                    return ep ? (
                     <div className="mt-4 space-y-3">
                       <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">오행 분포</h3>
                       <div className="flex gap-2">
-                        {Object.entries((chart.elementProfile || chart.fiveElementDistribution) as Record<string, number>).map(
+                        {Object.entries(ep as Record<string, number>).map(
                           ([element, count]) => (
                             <div
                               key={element}
@@ -1334,7 +1516,8 @@ export default function ForecastResultPage() {
                         )}
                       </div>
                     </div>
-                  )}
+                    ) : null;
+                  })()}
                 </div>
 
                 {/* 대운 & 세운 */}
@@ -1348,7 +1531,7 @@ export default function ForecastResultPage() {
                         parseInt((profile?.birthDateTime || profile?.birthDate || "1990").substring(0, 4), 10) || 1990;
                       const currentAge = Math.max(1, nowYear - birthYear);
                       const current =
-                        luckPeriods.find((p: any) => currentAge >= p.startAge && currentAge < p.startAge + 10) || luckPeriods[0];
+                        luckPeriods.find((p) => currentAge >= p.startAge && currentAge < p.startAge + 10) || luckPeriods[0];
                       return (
                         <div className="p-6 rounded-3xl bg-zinc-900/30 border border-zinc-800/80 backdrop-blur-md space-y-4">
                           <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider flex items-center gap-2">
@@ -1359,10 +1542,10 @@ export default function ForecastResultPage() {
                             <div className="flex items-center gap-4">
                               <div
                                 className={`p-4 rounded-2xl border text-center ${
-                                  ELEMENT_BG[current.stemElement] || "bg-zinc-800/30 border-zinc-700/50"
+                                  ELEMENT_BG[current.stemElement || "earth"] || "bg-zinc-800/30 border-zinc-700/50"
                                 }`}
                               >
-                                <div className={`text-xl font-bold ${ELEMENT_COLORS[current.stemElement] || "text-zinc-300"}`}>
+                                <div className={`text-xl font-bold ${ELEMENT_COLORS[current.stemElement || "earth"] || "text-zinc-300"}`}>
                                   {current.ganzhi || `${current.stem || ""}${current.branch || ""}`}
                                 </div>
                                 {current.stemElement && (
@@ -1388,7 +1571,7 @@ export default function ForecastResultPage() {
                     })()}
                     {annualLuck &&
                       (() => {
-                        const alPillar = annualLuck.pillar || annualLuck;
+                        const alPillar = (annualLuck.pillar || annualLuck) as { stem?: string; branch?: string; label?: string; stemElement?: string; branchElement?: string };
                         return (
                           <div className="p-6 rounded-3xl bg-zinc-900/30 border border-zinc-800/80 backdrop-blur-md space-y-4">
                             <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider flex items-center gap-2">
@@ -1398,10 +1581,10 @@ export default function ForecastResultPage() {
                             <div className="flex items-center gap-4">
                               <div
                                 className={`p-4 rounded-2xl border text-center ${
-                                  ELEMENT_BG[alPillar.stemElement] || "bg-zinc-800/30 border-zinc-700/50"
+                                  ELEMENT_BG[alPillar.stemElement || "earth"] || "bg-zinc-800/30 border-zinc-700/50"
                                 }`}
                               >
-                                <div className={`text-xl font-bold ${ELEMENT_COLORS[alPillar.stemElement] || "text-zinc-300"}`}>
+                                <div className={`text-xl font-bold ${ELEMENT_COLORS[alPillar.stemElement || "earth"] || "text-zinc-300"}`}>
                                   {alPillar.label || `${alPillar.stem || ""}${alPillar.branch || ""}`}
                                 </div>
                                 {alPillar.stemElement && (
@@ -1465,7 +1648,7 @@ export default function ForecastResultPage() {
                           합충형파해 ({interactions.length}건)
                         </h3>
                         <div className="space-y-2">
-                          {interactions.slice(0, 8).map((inter: any, idx: number) => (
+                          {interactions.slice(0, 8).map((inter, idx: number) => (
                             <div key={idx} className="flex items-center gap-2 text-xs">
                               <span
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
@@ -1491,7 +1674,7 @@ export default function ForecastResultPage() {
                           신살 ({divineKillers.length}건)
                         </h3>
                         <div className="space-y-2">
-                          {divineKillers.map((dk: any, idx: number) => (
+                          {divineKillers.map((dk, idx: number) => (
                             <div key={idx} className="flex items-center gap-2 text-xs">
                               <span
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
@@ -1696,9 +1879,9 @@ export default function ForecastResultPage() {
             {/* 면책 조항 */}
             {(() => {
               const disclaimerLevels: ("general" | "health" | "finance_legal")[] = ["general"];
-              if (richOutput?.domainForecasts?.some((d: any) => d.domain === "health_recovery")) disclaimerLevels.push("health");
+              if (richOutput?.domainForecasts?.some((d) => d.domain === "health_recovery")) disclaimerLevels.push("health");
               if (
-                richOutput?.domainForecasts?.some((d: any) => ["business_finance", "risk_legal_safety"].includes(d.domain))
+                richOutput?.domainForecasts?.some((d) => ["business_finance", "risk_legal_safety"].includes(d.domain))
               )
                 disclaimerLevels.push("finance_legal");
               return <DisclaimerBanner levels={disclaimerLevels} />;

@@ -10,6 +10,8 @@ create table if not exists vibe_history (
   created_at timestamptz not null default now()
 );
 alter table vibe_history enable row level security;
+drop policy if exists "vh_select_own" on vibe_history;
 create policy "vh_select_own" on vibe_history for select using (auth.uid() = user_id);
+drop policy if exists "vh_insert_own" on vibe_history;
 create policy "vh_insert_own" on vibe_history for insert with check (auth.uid() = user_id);
 create index if not exists idx_vh_user_date on vibe_history(user_id, created_at desc);

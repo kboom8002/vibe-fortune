@@ -28,6 +28,7 @@
 21. `docs/11_TRACEABILITY_MATRIX.md`
 22. `docs/12_RUN_RECEIPT_RECOMPOSITION.md`
 23. `docs/13_PROMPTOPS_REGISTRY.md`
+24. `docs/14_USER_MANUAL_TUTORIAL.md`
 
 ## 2. Core Directives
 

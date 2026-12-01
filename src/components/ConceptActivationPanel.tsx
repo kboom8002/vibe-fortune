@@ -11,14 +11,25 @@ interface Concept {
   active: boolean;
 }
 
+interface ChartLikeForConcepts {
+  dayMaster?: {
+    element?: string;
+    yongSin?: string;
+    strength?: { judgment?: string };
+  };
+}
+
 interface ConceptActivationPanelProps {
   concepts?: Concept[];
-  chartData?: any;
-  vibeData?: any;
+  chartData?: ChartLikeForConcepts | null;
+  vibeData?: Record<string, unknown> | null;
 }
 
 // Deterministic concept generation from chart data
-function generateDeterministicConcepts(chartData: any, vibeData: any): Concept[] {
+function generateDeterministicConcepts(
+  chartData: ChartLikeForConcepts | null | undefined,
+  vibeData: Record<string, unknown> | null | undefined
+): Concept[] {
   const concepts: Concept[] = [];
   const dm = chartData?.dayMaster;
   const element = dm?.element || 'earth';
@@ -48,9 +59,9 @@ function generateDeterministicConcepts(chartData: any, vibeData: any): Concept[]
 
   // Vibe-based concepts
   if (vibeData) {
-    const energy = vibeData.energy || vibeData.에너지 || 5;
-    const focus = vibeData.focus || vibeData.집중도 || 5;
-    const valence = vibeData.valence || vibeData.감정톤 || 5;
+    const energy = Number((vibeData.energy as number | undefined) ?? (vibeData.에너지 as number | undefined) ?? 5);
+    const focus = Number((vibeData.focus as number | undefined) ?? (vibeData.집중도 as number | undefined) ?? 5);
+    const valence = Number((vibeData.valence as number | undefined) ?? (vibeData.감정톤 as number | undefined) ?? 5);
 
     if (energy < 4) {
       concepts.push({

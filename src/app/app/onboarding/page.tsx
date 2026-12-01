@@ -7,6 +7,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { calculateChart } from "@/lib/manse";
+import { createClient } from "@/lib/supabase/client";
 import { ArrowRight, Heart, Sparkles, CheckCircle2, Play, Info } from "lucide-react";
 
 export default function OnboardingHubPage() {
@@ -14,30 +15,51 @@ export default function OnboardingHubPage() {
   const [session, setSession] = useState<{ name?: string } | null>(null);
   const [hasProfile, setHasProfile] = useState(false);
   const [profileSummary, setProfileSummary] = useState<string>("");
+  const [startingDemo, setStartingDemo] = useState(false);
+  const [demoError, setDemoError] = useState("");
 
   useEffect(() => {
-    try {
-      const sess = localStorage.getItem("user-session");
-      if (sess) {
-        setSession(JSON.parse(sess));
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const sess = localStorage.getItem("user-session");
+        if (sess) {
+          setSession(JSON.parse(sess));
+        }
+        const storedProfile = localStorage.getItem("user-birth-profile");
+        if (storedProfile) {
+          const parsed = JSON.parse(storedProfile);
+          setHasProfile(true);
+          setProfileSummary(`${parsed.name || "사용자"} (${(parsed.birthDateTime || parsed.birthDate || "").slice(0, 10)})`);
+        }
+      } catch {
+        // ignore
       }
-      const storedProfile = localStorage.getItem("user-birth-profile");
-      if (storedProfile) {
-        const parsed = JSON.parse(storedProfile);
-        setHasProfile(true);
-        setProfileSummary(`${parsed.name || "사용자"} (${(parsed.birthDateTime || parsed.birthDate || "").slice(0, 10)})`);
-      }
-    } catch {
-      // ignore
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handleQuickDemoStart = () => {
+  const handleQuickDemoStart = async () => {
+    setStartingDemo(true);
+    setDemoError("");
     try {
+      const supabase = createClient();
+      let { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        const { data: anonData, error: anonError } = await supabase.auth.signInAnonymously();
+        if (anonError || !anonData?.user) {
+          throw new Error(anonError?.message || "익명 체험 세션을 시작할 수 없습니다.");
+        }
+        user = anonData.user;
+      }
+
       const sampleBirthDateTime = "1990-05-01T14:30:00+09:00";
       const sampleProfile = {
         id: "sample-profile-id",
-        userId: "local-user",
+        userId: user.id,
         name: session?.name || "샘플 체험자",
         birthDate: "1990-05-01",
         birthTime: "14:30",
@@ -53,10 +75,23 @@ export default function OnboardingHubPage() {
       });
       localStorage.setItem("user-birth-profile", JSON.stringify(sampleProfile));
       localStorage.setItem("user-manse-chart", JSON.stringify(chart));
+
+      fetch("/api/profile/birth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: sampleProfile.name,
+          birthDateTime: sampleBirthDateTime,
+          timezone: "Asia/Seoul",
+          gender: "male",
+        }),
+      }).catch(() => {});
+
+      router.push("/app/daily");
     } catch {
-      // ignore
+      setDemoError("체험 세션을 시작할 수 없습니다. 로그인 또는 회원가입 후 다시 시도해 주세요.");
+      setStartingDemo(false);
     }
-    router.push("/app/daily");
   };
 
   return (
@@ -88,16 +123,18 @@ export default function OnboardingHubPage() {
           </p>
 
           {!hasProfile && (
-            <div className="pt-1">
+            <div className="pt-1 space-y-2">
               <Button
                 type="button"
+                disabled={startingDemo}
                 onClick={handleQuickDemoStart}
                 variant="outline"
                 className="border-emerald-500/40 bg-emerald-950/20 text-emerald-300 hover:bg-emerald-950/40 hover:text-emerald-200 gap-2 text-xs sm:text-sm"
               >
                 <Play className="w-3.5 h-3.5 fill-emerald-400 text-emerald-400" />
-                <span>샘플 프로필(1990.05.01 미시)로 3초 만에 시작하기</span>
+                <span>{startingDemo ? "체험 준비 중..." : "샘플 프로필(1990.05.01 미시)로 3초 만에 시작하기"}</span>
               </Button>
+              {demoError && <p className="text-xs text-rose-400">{demoError}</p>}
             </div>
           )}
         </div>

@@ -324,6 +324,7 @@ export async function rewriteWithVibeTune(
     systemPrompt,
     RewrittenForecastSchema,
     fallback,
+    "rewrite",
   );
 
   // Merge: overwrite only narrative fields, keep everything else from original
@@ -405,10 +406,16 @@ const PRESCRIPTIONS: Record<ElementKey, {
   },
 };
 
+interface VibeChartLike {
+  dayMaster?: { element?: string; yongSin?: string };
+  fiveElementDistribution?: Record<string, number>;
+  elementProfile?: Record<string, number>;
+}
+
 function buildPrescriptionItem(
   element: ElementKey,
   type: "homomorphic" | "complementary",
-  _chart: any,
+  _chart: VibeChartLike | null | undefined,
 ) {
   const p = PRESCRIPTIONS[element];
   return {
@@ -429,8 +436,8 @@ function buildPrescriptionItem(
  * - complementary: strengthens the weakest element in the chart
  */
 export function generateVibePrescription(
-  chart: any,
-  _vibeData?: any,
+  chart: VibeChartLike | null | undefined,
+  _vibeData?: Record<string, unknown> | null,
 ): {
   homomorphic: { element: string; label: string; rationale: string; actions: string[]; sensory: Record<string, string> };
   complementary: { element: string; label: string; rationale: string; actions: string[]; sensory: Record<string, string> };

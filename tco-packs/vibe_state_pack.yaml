@@ -1,6 +1,21 @@
 pack_id: vibe_state_pack
-version: "0.2"
-description: "VibeCheckIn 값을 운영 상태 개념으로 변환하는 pack"
+version: "0.3"
+description: "VibeCheckIn 값을 운영 상태 개념으로 변환하고, 운영 모드별 목표 좌표 Δ(L1 설계값)를 선언하는 pack. 자극 선택은 Δ와 현재 상태 좌표로만 한다(사주 prior 미사용)."
+axis_schema_version: "5.0-candidate-1"
+target_delta:
+  Recovery:      { v2: -0.4, d2: 0.5, s2: -0.3 }
+  Consolidation: { s1: 0.4, d3: 0.2, v2: -0.2 }
+  Expansion:     { v2: 0.3, d1: 0.4, c3: 0.2 }
+  Cleanup:       { s1: 0.5, s2: -0.4 }
+warmth_vs_competence_delta:
+  Warmth:     { s3: 0.2, c3: 0.1 }
+  Competence: { s1: 0.2 }
+  Balanced:   {}
+hard_constraints:
+  night_hours_local: { from: "22:00", to: "06:00", exclude_if: { v2_mean_gt: 0.3 } }
+  decline_cooldown_days: 7
+  min_conformance_level: L2
+  min_n: 10
 concepts:
   - id: vibe.high_arousal
     label: "고각성"
@@ -14,7 +29,7 @@ concepts:
     type: state
     aliases: ["피로", "무기력", "회복 필요"]
     action_bias: ["recovery", "small_action"]
-    risk_bias: ["burnout"]
+    risk_bias: ["overload"]
     boundary_notes: ["새 프로젝트 착수 제한"]
   - id: vibe.high_focus
     label: "고집중"
@@ -28,6 +43,6 @@ concepts:
     type: risk
     aliases: ["사람 피로", "관계 과부하"]
     action_bias: ["social_downshift"]
-    risk_bias: ["burnout", "emotionalOverreaction"]
+    risk_bias: ["overload", "emotionalOverreaction"]
     boundary_notes: ["관계 결론 지연"]
 operators: []

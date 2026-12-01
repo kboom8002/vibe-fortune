@@ -16,10 +16,50 @@ const ELEMENT_LABELS: Record<string, string> = {
   wood: "목(木)", fire: "화(火)", earth: "토(土)", metal: "금(金)", water: "수(水)",
 };
 
+interface LifetimeData {
+  lifetimeNarrative?: string;
+  llmEnhancedNarrative?: string;
+  currentDecadeSummary?: string;
+  currentYearSummary?: string;
+  decadeTimeline?: Array<{ ageRange?: string; ganzhi?: string; pillar?: { label?: string }; theme?: string; narrative?: string; summary?: string; element?: string; isCurrent?: boolean; opportunities?: string[]; challenges?: string[] }>;
+  currentPositioning?: { lifeCyclePhase?: string; dominantElement?: string; yongSinAlignment?: number; keyTheme?: string; strategicAdvice?: string; personalizedStrategy?: string };
+  fiveElementDistribution?: Record<string, number>;
+  dayMaster?: { stem?: string; element?: string; yongSin?: string; strength?: { judgment?: string } };
+}
+
 export default function LifetimePage() {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<LifetimeData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  function generateLocalLifetime(chart: { dayMaster?: LifetimeData["dayMaster"]; fiveElementDistribution?: Record<string, number> }, profile: { birthDateTime?: string; birthDate?: string }) {
+    const dm = chart.dayMaster || {};
+    const currentYear = new Date().getFullYear();
+    const birthYear = profile.birthDateTime
+      ? new Date(profile.birthDateTime).getFullYear()
+      : parseInt(profile.birthDate?.split("-")[0] || "1990");
+    const currentAge = currentYear - birthYear;
+    const lifeCyclePhase =
+      currentAge < 30 ? "성장 초기" : currentAge < 45 ? "도약기" : currentAge < 60 ? "성숙기" : "통합기";
+
+    return {
+      lifetimeNarrative: `일간 ${dm.stem || "?"} (${dm.element || "?"})을 타고난 당신의 생애는 ${
+        dm.strength?.judgment === "strong" ? "강한 자기 주도력" : "섬세한 감수성과 유연함"
+      }을 핵심 자산으로 합니다. 용신 ${dm.yongSin || "?"} 기운이 들어오는 시기에 중요한 도약이 일어날 가능성이 높습니다.`,
+      currentDecadeSummary: `현재 ${lifeCyclePhase} 단계에 있습니다. 이 시기는 일간의 기운과 조화를 이루는 방향으로 에너지를 집중하는 것이 중요합니다.`,
+      currentYearSummary: `${currentYear}년은 현재 대운의 맥락 안에서 ${dm.yongSin || "?"} 기운을 어떻게 활용하느냐가 핵심입니다.`,
+      decadeTimeline: [],
+      currentPositioning: {
+        lifeCyclePhase,
+        dominantElement: dm.element || "earth",
+        yongSinAlignment: 65,
+        keyTheme: `${lifeCyclePhase} 전략적 포지셔닝`,
+        strategicAdvice: `용신 ${dm.yongSin || "?"} 기운을 강화하는 환경과 역할을 선택하는 것이 생애 전체적으로 가장 중요한 전략입니다.`,
+      },
+      fiveElementDistribution: chart.fiveElementDistribution,
+      dayMaster: chart.dayMaster,
+    };
+  }
 
   useEffect(() => {
     const fetchLifetime = async () => {
@@ -64,35 +104,6 @@ export default function LifetimePage() {
     fetchLifetime();
   }, []);
 
-  function generateLocalLifetime(chart: any, profile: any) {
-    const dm = chart.dayMaster || {};
-    const currentYear = new Date().getFullYear();
-    const birthYear = profile.birthDateTime
-      ? new Date(profile.birthDateTime).getFullYear()
-      : parseInt(profile.birthDate?.split("-")[0] || "1990");
-    const currentAge = currentYear - birthYear;
-    const lifeCyclePhase =
-      currentAge < 30 ? "성장 초기" : currentAge < 45 ? "도약기" : currentAge < 60 ? "성숙기" : "통합기";
-
-    return {
-      lifetimeNarrative: `일간 ${dm.stem || "?"} (${dm.element || "?"})을 타고난 당신의 생애는 ${
-        dm.strength?.judgment === "strong" ? "강한 자기 주도력" : "섬세한 감수성과 유연함"
-      }을 핵심 자산으로 합니다. 용신 ${dm.yongSin || "?"} 기운이 들어오는 시기에 중요한 도약이 일어날 가능성이 높습니다.`,
-      currentDecadeSummary: `현재 ${lifeCyclePhase} 단계에 있습니다. 이 시기는 일간의 기운과 조화를 이루는 방향으로 에너지를 집중하는 것이 중요합니다.`,
-      currentYearSummary: `${currentYear}년은 현재 대운의 맥락 안에서 ${dm.yongSin || "?"} 기운을 어떻게 활용하느냐가 핵심입니다.`,
-      decadeTimeline: [],
-      currentPositioning: {
-        lifeCyclePhase,
-        dominantElement: dm.element || "earth",
-        yongSinAlignment: 65,
-        keyTheme: `${lifeCyclePhase} 전략적 포지셔닝`,
-        strategicAdvice: `용신 ${dm.yongSin || "?"} 기운을 강화하는 환경과 역할을 선택하는 것이 생애 전체적으로 가장 중요한 전략입니다.`,
-      },
-      fiveElementDistribution: chart.fiveElementDistribution,
-      dayMaster: chart.dayMaster,
-    };
-  }
-
   if (loading) {
     return (
       <div className="min-h-screen bg-zinc-950 text-zinc-50 flex flex-col">
@@ -122,7 +133,7 @@ export default function LifetimePage() {
 
   // Compute max value for ohaeng bar chart scaling
   const dist = data?.fiveElementDistribution;
-  const distMax = dist ? Math.max(...Object.values(dist).map((v: any) => Number(v) || 0), 1) : 1;
+  const distMax = dist ? Math.max(...Object.values(dist).map((v) => Number(v) || 0), 1) : 1;
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-50 flex flex-col relative overflow-x-hidden font-sans">
@@ -227,7 +238,7 @@ export default function LifetimePage() {
                 대운 타임라인
               </h2>
               <div className="flex gap-4 overflow-x-auto pb-4">
-                {data.decadeTimeline.map((decade: any, i: number) => (
+                {data.decadeTimeline.map((decade, i: number) => (
                   <div
                     key={i}
                     className={`flex-shrink-0 w-56 p-5 rounded-2xl backdrop-blur-md space-y-3 transition-all ${

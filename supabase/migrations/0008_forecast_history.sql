@@ -15,12 +15,15 @@ create table if not exists forecast_history (
 
 alter table forecast_history enable row level security;
 
+drop policy if exists "fh_select_own" on forecast_history;
 create policy "fh_select_own" on forecast_history
   for select using (auth.uid() = user_id);
 
+drop policy if exists "fh_insert_own" on forecast_history;
 create policy "fh_insert_own" on forecast_history
   for insert with check (auth.uid() = user_id);
 
+drop policy if exists "fh_update_own" on forecast_history;
 create policy "fh_update_own" on forecast_history
   for update using (auth.uid() = user_id);
 

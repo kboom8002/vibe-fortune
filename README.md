@@ -83,4 +83,11 @@ DOC_INDEX.md
 docs/00_PROJECT_CANON.md
 docs/01_PRD.md
 docs/02_SYSTEM_ARCHITECTURE.md
+docs/14_USER_MANUAL_TUTORIAL.md
 ```
+
+## User Manual & Visual Tutorial
+
+- **공식 사용자 매뉴얼 (스크린캡처 14종 튜토리얼)**: [`docs/14_USER_MANUAL_TUTORIAL.md`](docs/14_USER_MANUAL_TUTORIAL.md)
+- **스크린캡처 자동 생성 스크립트**: `node scripts/capture-manual-screenshots.mjs`
+

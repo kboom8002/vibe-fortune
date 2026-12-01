@@ -6,6 +6,7 @@ import { TrendingUp, Shield, Sparkles, AlertTriangle, Calendar, Target, BarChart
 import { GapAnalysisPanel } from "@/components/gap-analysis-panel";
 import { VibePrescriptionPanel } from "@/components/vibe-prescription-panel";
 import DisclaimerBanner from "@/components/DisclaimerBanner";
+import { calculateDailyLuckRange } from "@/lib/manse";
 
 // ── Types for 4-week breakdown ──
 type FiveElement = "wood" | "fire" | "earth" | "metal" | "water";
@@ -74,9 +75,23 @@ const STEM_ELEMENT_MAP: Record<string, FiveElement> = {
 
 // ─────────────────────────────────────────────────────────
 
+interface MonthlyDataLike {
+  conclusion: string;
+  conceptPortfolio: Array<{ name: string; weight: number; state: string }>;
+  riskPortfolio: Array<{ domain: string; level: string; note: string }>;
+  evidenceTarget: string[];
+  boundaryPolicy: string[];
+  threePillars: {
+    revenue: { score: number; advice: string };
+    relationship: { score: number; advice: string };
+    recovery: { score: number; advice: string };
+  };
+  actionCalendar: Array<{ week: string; policyMode?: string; focus: string; forbiddenFocus?: string }>;
+}
+
 export default function MonthlyPage() {
-  const [data, setData] = useState<any>(null);
-  const [richData, setRichData] = useState<any>(null);
+  const [data, setData] = useState<MonthlyDataLike | null>(null);
+  const [richData, setRichData] = useState<{ gapAnalysis?: Parameters<typeof GapAnalysisPanel>[0]["gapAnalysis"]; vibePrescription?: Parameters<typeof VibePrescriptionPanel>[0] } | null>(null);
   const [weeklyBreakdown, setWeeklyBreakdown] = useState<WeekBreakdown[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -86,9 +101,9 @@ export default function MonthlyPage() {
       try {
         const month = new Date().toISOString().substring(0, 7);
 
-        let personalContext: any = undefined;
-        let birthProfile: any = undefined;
-        let recentRunReceipts: any[] | undefined = undefined;
+        let personalContext: Record<string, unknown> | undefined = undefined;
+        let birthProfile: Record<string, unknown> | undefined = undefined;
+        let recentRunReceipts: Array<Record<string, unknown>> | undefined = undefined;
         try {
           const storedCtx = localStorage.getItem("personal-context");
           if (storedCtx) personalContext = JSON.parse(storedCtx);
@@ -128,7 +143,7 @@ export default function MonthlyPage() {
           if (mp || fo) {
             const src = { ...(fo || {}), ...((fo && fo.outputJson) || {}), ...(apiData.monthlyPlan || {}) };
             const conceptPort = Array.isArray(src.monthlyConceptPortfolio) && src.monthlyConceptPortfolio.length > 0
-              ? src.monthlyConceptPortfolio.map((c: any, i: number) =>
+              ? src.monthlyConceptPortfolio.map((c: string | { name: string; weight: number; state: string }, i: number) =>
                   typeof c === "string"
                     ? {
                         name: c.split("(")[0]?.trim() || c,
@@ -148,7 +163,7 @@ export default function MonthlyPage() {
                 ];
 
             const riskPort = Array.isArray(src.monthlyRiskPortfolio) && src.monthlyRiskPortfolio.length > 0
-              ? src.monthlyRiskPortfolio.map((r: any) =>
+              ? src.monthlyRiskPortfolio.map((r: string | { domain: string; level: string; note: string }) =>
                   typeof r === "string"
                     ? { domain: r.split(" ")[0] || "일반", level: "medium", note: r }
                     : r
@@ -175,7 +190,7 @@ export default function MonthlyPage() {
                 recovery: { score: 75, advice: (src.recoveryPolicy || [])[0] || "규칙적 수면과 주 2회 유산소 회복 루틴" },
               },
               actionCalendar: Array.isArray(src.monthlyActionCalendar) && src.monthlyActionCalendar.length > 0
-                ? src.monthlyActionCalendar.map((w: any) => ({
+                ? src.monthlyActionCalendar.map((w: { week: string; policyMode?: string; recommendedFocus?: string; focus?: string; forbiddenFocus?: string }) => ({
                     week: w.week,
                     policyMode: w.policyMode || "Consolidation",
                     focus: w.recommendedFocus || w.focus || "",
@@ -215,22 +230,22 @@ export default function MonthlyPage() {
 
     const generateLocalWeeklyBreakdown = () => {
       try {
-        const STEMS = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"];
         const WEEK_LABELS = ["1주차", "2주차", "3주차", "4주차"];
         const now = new Date();
         const year = now.getFullYear();
         const month = now.getMonth() + 1;
+        const lastDayOfMonth = new Date(year, month, 0).getDate();
         const breakdown: WeekBreakdown[] = [];
 
         for (let w = 0; w < 4; w++) {
-          const midDay = Math.min(1 + w * 7 + 3, new Date(year, month, 0).getDate());
-          const d = new Date(year, month - 1, midDay);
-          const y = d.getFullYear();
-          const m = d.getMonth() + 1;
-          const dd = d.getDate();
-          const jdn = Math.floor(367 * y - Math.floor(7 * (y + Math.floor((m + 9) / 12)) / 4) + Math.floor(275 * m / 9) + dd + 1721013.5);
-          const stemIdx = ((jdn - 1) % 10 + 10) % 10;
-          const stem = STEMS[stemIdx];
+          const midDay = Math.min(1 + w * 7 + 3, lastDayOfMonth);
+          const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(midDay).padStart(2, "0")}`;
+          const range = calculateDailyLuckRange({
+            from: dateStr,
+            to: dateStr,
+            timezone: "Asia/Seoul",
+          });
+          const stem = range.days[0]?.pillar.stem || "戊";
           const element: FiveElement = STEM_ELEMENT_MAP[stem] || "earth";
 
           breakdown.push({
@@ -370,9 +385,9 @@ export default function MonthlyPage() {
               컨셉 포트폴리오
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {mockData.conceptPortfolio.map((c: any, i: number) => (
+              {mockData.conceptPortfolio.map((c, i: number) => (
                 <div key={i} className="p-6 rounded-2xl bg-zinc-900/20 border border-zinc-800 hover:border-indigo-500/10 transition-all space-y-2">
-                  <span className="text-lg font-bold text-indigo-400">{c.name}</span>
+                  <span className="text-lg font-bold text-indigo-400">{String(c.name)}</span>
                   <div className="flex items-center gap-2">
                     <div className="flex-1 h-2 rounded-full bg-zinc-800 overflow-hidden">
                       <div className="h-full rounded-full bg-indigo-500" style={{ width: `${c.weight * 100}%` }} />
@@ -392,17 +407,17 @@ export default function MonthlyPage() {
               리스크 포트폴리오
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {mockData.riskPortfolio.map((r: any, i: number) => (
+              {mockData.riskPortfolio.map((r, i: number) => (
                 <div key={i} className="p-6 rounded-2xl bg-zinc-900/20 border border-zinc-800 hover:border-purple-500/10 transition-all space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-semibold text-zinc-300">{r.domain}</span>
+                    <span className="text-sm font-semibold text-zinc-300">{String(r.domain)}</span>
                     <span className={`text-xs px-2 py-0.5 rounded-full ${
                       r.level === "high" ? "bg-rose-500/20 text-rose-400" :
                       r.level === "medium" ? "bg-amber-500/20 text-amber-400" :
                       "bg-emerald-500/20 text-emerald-400"
                     }`}>{r.level}</span>
                   </div>
-                  <p className="text-xs text-zinc-500">{r.note}</p>
+                  <p className="text-xs text-zinc-500">{String(r.note)}</p>
                 </div>
               ))}
             </div>
@@ -478,7 +493,7 @@ export default function MonthlyPage() {
               행동 캘린더
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-              {mockData.actionCalendar.map((a: any, i: number) => (
+              {mockData.actionCalendar.map((a, i: number) => (
                 <div key={i} className="p-5 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-3">
                   <span className="text-xs font-semibold text-indigo-400 uppercase tracking-wider">{a.week}</span>
                   <p className="text-xs text-zinc-400 leading-relaxed">{a.focus}</p>

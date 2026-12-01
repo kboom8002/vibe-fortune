@@ -108,8 +108,24 @@ export function calculateChart(input: CalculateChartInput): ChartResult {
     const lunar = solar.getLunar();
     const eightChar = lunar.getEightChar();
 
-    const yearStem = eightChar.getYearGan() as HeavenlyStem;
-    const yearBranch = eightChar.getYearZhi() as EarthlyBranch;
+    // nightZiPolicy 반영: next_day -> 23시 일주 익일 전환(setSect 1), enabled/split_midnight/traditional -> 당일 유지(setSect 2)
+    if (typeof eightChar.setSect === "function") {
+      if (policy.nightZiPolicy === "next_day") {
+        eightChar.setSect(1);
+      } else if (
+        policy.nightZiPolicy === "enabled" ||
+        policy.nightZiPolicy === "split_midnight" ||
+        policy.nightZiPolicy === "traditional"
+      ) {
+        eightChar.setSect(2);
+      }
+    }
+
+    // yearBoundary 반영: lunar_new_year 선택 시 설날 기준 연주 사용, 기본은 입춘(lichun)
+    const useLunarYearBoundary = policy.yearBoundary === "lunar_new_year";
+    const lunarYearGz = useLunarYearBoundary ? lunar.getYearInGanZhi() : "";
+    const yearStem = (useLunarYearBoundary ? lunarYearGz.charAt(0) : eightChar.getYearGan()) as HeavenlyStem;
+    const yearBranch = (useLunarYearBoundary ? lunarYearGz.charAt(1) : eightChar.getYearZhi()) as EarthlyBranch;
     const monthStem = eightChar.getMonthGan() as HeavenlyStem;
     const monthBranch = eightChar.getMonthZhi() as EarthlyBranch;
     const dayStem = eightChar.getDayGan() as HeavenlyStem;
@@ -148,7 +164,7 @@ export function calculateChart(input: CalculateChartInput): ChartResult {
       water: Math.round(dist.water * 10) / 10,
     };
 
-    // 일간 (Day Master) — 5개 인자 모두 전달 (월령 가중치 및 통근 보너스 반영)
+    // 일간 (Day Master) — 5개 인자 모두 전달 (월령 가중치, 통근 보너스, B2L 3대 고전 조후·상신 반영)
     const dayElement = STEM_ELEMENTS[dayStem];
     const elementProfile = fiveElementDistribution;
     const strengthResult = calculateDayMasterStrengthAndYongSin(
@@ -168,6 +184,10 @@ export function calculateChart(input: CalculateChartInput): ChartResult {
         judgment: strengthResult.judgment,
       },
       yongSin: strengthResult.yongSin,
+      johuYongSin: strengthResult.johuYongSin,
+      sangSin: strengthResult.sangSin,
+      climateSeasonLabel: strengthResult.climateSeasonLabel,
+      classicalAnchorUri: strengthResult.classicalAnchorUri,
     };
 
     // 십성 계산 (천간 + 지지 본기 십신 모두 산출)
@@ -190,6 +210,7 @@ export function calculateChart(input: CalculateChartInput): ChartResult {
       userId: "local-user",
       birthProfileId,
       birthDateTime: input.birthDateTime,
+      timezone: input.timezone || "Asia/Seoul",
       pillars: {
         year: createPillar(yearStem, yearBranch),
         month: createPillar(monthStem, monthBranch),
@@ -226,7 +247,7 @@ export function calculateMajorLuck(input: CalculateMajorLuckInput): MajorLuckRes
   try {
     const { year, month, day, hour, minute } = getLocalTimeParts(
       input.chart.birthDateTime,
-      "Asia/Seoul"
+      input.timezone || input.chart.timezone || "Asia/Seoul"
     );
     const solar = Solar.fromYmdHms(year, month, day, hour, minute, 0);
     const lunar = solar.getLunar();
@@ -242,8 +263,8 @@ export function calculateMajorLuck(input: CalculateMajorLuckInput): MajorLuckRes
       const branch = dy.getGanZhi().substring(1, 2) as EarthlyBranch;
       const cycleStartAge = dy.getStartAge();
       const startYear =
-        typeof (dy as any).getStartYear === "function"
-          ? (dy as any).getStartYear()
+        typeof dy.getStartYear === "function"
+          ? dy.getStartYear()
           : year + cycleStartAge - 1;
       const startDate = `${startYear}-01-01`;
 
@@ -296,6 +317,25 @@ export function calculateMajorLuck(input: CalculateMajorLuckInput): MajorLuckRes
  */
 export function calculateAnnualLuck(inputOrYear: CalculateAnnualLuckInput | number): AnnualLuckResult {
   const year = typeof inputOrYear === "number" ? inputOrYear : inputOrYear.year;
+  const month = typeof inputOrYear === "object" ? inputOrYear.month : undefined;
+  const day = typeof inputOrYear === "object" ? inputOrYear.day : undefined;
+
+  if (month && day) {
+    // Enforce Lichun (입춘) solar term boundary using Solar -> EightChar
+    const solar = Solar.fromYmd(year, month, day);
+    const eightChar = solar.getLunar().getEightChar();
+    const stem = eightChar.getYearGan() as HeavenlyStem;
+    const branch = eightChar.getYearZhi() as EarthlyBranch;
+    return {
+      year,
+      pillar: {
+        stem,
+        branch,
+        label: stem + branch,
+      },
+    };
+  }
+
   const index = (year - 4) % 60;
   const normalizedIndex = index < 0 ? index + 60 : index;
 
@@ -450,6 +490,4 @@ export type { HiddenStemAnalysis, HiddenStemDetail } from "./hidden-stems-analys
 
 export { calculateDayMasterStrengthAndYongSin } from "./strength-yongsin";
 export { analyzePeriodInteractions } from "./period-interactions";
-
-
-
+export { formatLocalDateTimeWithIanaOffset, getIanaUtcOffsetMinutes } from "./timezone";

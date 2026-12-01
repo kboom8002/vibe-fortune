@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { runAgentWorkflow } from "@/lib/agent/graph";
 import { DailyForecastRequestSchema } from "@/schemas/api-contracts.schema";
+import { normalizePersonalContext } from "@/schemas/personal-context.schema";
 import { VibeFortuneAgentState } from "@/lib/agent/state";
 import { loadPrompt, getPromptVersions } from "@/lib/prompt-registry";
-import { createClient } from "@/lib/supabase/server";
+import { requireAuthenticatedUser } from "@/lib/auth/guard";
+import { llmProvider } from "@/lib/llm/provider";
 
 const DEFAULT_CALCULATION_POLICY = {
   yearBoundary: "lichun" as const,
@@ -19,13 +21,22 @@ const DEFAULT_CALCULATION_POLICY = {
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    const userId = user ? user.id : "local-user";
+    const auth = await requireAuthenticatedUser(request, {
+      scope: "forecast_daily",
+      enforceAnonymousTrialLimit: true,
+    });
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const { user, supabase } = auth;
+    const userId = user.id;
 
     const body = await request.json();
     
     // 1. Validate request with Zod
+    if (body && typeof body === "object" && "personalContext" in body && body.personalContext) {
+      body.personalContext = normalizePersonalContext(body.personalContext);
+    }
     const parsed = DailyForecastRequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -46,7 +57,7 @@ export async function POST(request: Request) {
     }
 
     const { targetDate, currentFocus, userMessage, vibeCheckIn } = parsed.data;
-    const personalContext = body.personalContext || undefined;
+    const personalContext = parsed.data.personalContext || undefined;
 
     // 2. Build initial LangGraph Agent State
     // If birthProfile is provided in request, normalize it; otherwise if user is logged in,
@@ -59,7 +70,7 @@ export async function POST(request: Request) {
           name: body.birthProfile.name || "사용자",
           birthDateTime: body.birthProfile.birthDateTime || "1990-05-01T14:30:00+09:00",
           timezone: body.birthProfile.timezone || "Asia/Seoul",
-          gender: (body.birthProfile.gender || "male") as any,
+          gender: (body.birthProfile.gender || "male") as "male" | "female" | "other" | "unspecified",
           birthLocation: body.birthProfile.birthLocation,
           providedChart: body.birthProfile.providedChart || body.providedChart,
           calculationPolicy: body.birthProfile.calculationPolicy || DEFAULT_CALCULATION_POLICY,
@@ -84,7 +95,7 @@ export async function POST(request: Request) {
             name: bp.name,
             birthDateTime: bp.birth_datetime,
             timezone: bp.timezone,
-            gender: bp.gender as any,
+            gender: bp.gender as "male" | "female" | "other" | "unspecified",
             birthLocation: bp.birth_location || undefined,
             providedChart: bp.provided_chart || body.providedChart || undefined,
             calculationPolicy: bp.calculation_policy || DEFAULT_CALCULATION_POLICY,
@@ -127,18 +138,18 @@ export async function POST(request: Request) {
     } : undefined;
 
     const recentRunReceipts = Array.isArray(body.recentRunReceipts)
-      ? body.recentRunReceipts.map((r: any) => ({
-          id: r.id || crypto.randomUUID(),
-          userId: r.userId || userId,
-          forecastOutputId: r.forecastOutputId || "local-forecast",
-          whatIDid: r.whatIDid || "",
-          whyIChoseIt: r.whyIChoseIt || "N/A",
-          whatAIHelped: r.whatAIHelped || "N/A",
-          myJudgment: r.myJudgment || "N/A",
-          whatIDeferred: r.whatIDeferred,
-          whatILearned: r.whatILearned,
-          nextAction: r.nextAction,
-          createdAt: r.createdAt || new Date().toISOString(),
+      ? (body.recentRunReceipts as Array<Record<string, unknown>>).map((r) => ({
+          id: (typeof r.id === "string" ? r.id : undefined) || crypto.randomUUID(),
+          userId: (typeof r.userId === "string" ? r.userId : undefined) || userId,
+          forecastOutputId: (typeof r.forecastOutputId === "string" ? r.forecastOutputId : undefined) || "local-forecast",
+          whatIDid: (typeof r.whatIDid === "string" ? r.whatIDid : undefined) || "",
+          whyIChoseIt: (typeof r.whyIChoseIt === "string" ? r.whyIChoseIt : undefined) || "N/A",
+          whatAIHelped: (typeof r.whatAIHelped === "string" ? r.whatAIHelped : undefined) || "N/A",
+          myJudgment: (typeof r.myJudgment === "string" ? r.myJudgment : undefined) || "N/A",
+          whatIDeferred: typeof r.whatIDeferred === "string" ? r.whatIDeferred : "",
+          whatILearned: typeof r.whatILearned === "string" ? r.whatILearned : "",
+          nextAction: typeof r.nextAction === "string" ? r.nextAction : "",
+          createdAt: (typeof r.createdAt === "string" ? r.createdAt : undefined) || new Date().toISOString(),
         }))
       : undefined;
 
@@ -163,7 +174,7 @@ export async function POST(request: Request) {
       warnings: [],
       errors: [],
       runtime: {
-        provider: "mock",
+        provider: llmProvider.getDefaultProvider(),
         startedAt: new Date().toISOString(),
         nodeHistory: [],
         retryCount: 0,
@@ -175,7 +186,7 @@ export async function POST(request: Request) {
     loadPrompt('forecast_writer');
 
     // 4. Trigger LangGraph workflow!
-    const finalState = await runAgentWorkflow(initialState);
+    const finalState = await runAgentWorkflow(initialState, { supabase });
 
     // 5. Determine status based on safety and errors
     let status: "ok" | "blocked" | "onboarding_required" | "partial" = "ok";
@@ -185,6 +196,10 @@ export async function POST(request: Request) {
       status = "onboarding_required";
     } else if (finalState.errors && finalState.errors.length > 0) {
       status = "partial";
+    }
+
+    if (status === "ok" || status === "partial") {
+      auth.markAnonymousTrialUsed();
     }
 
     return NextResponse.json({
@@ -202,14 +217,14 @@ export async function POST(request: Request) {
       safetyFlags: finalState.safetyFlags,
       promptVersions: getPromptVersions(),
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return NextResponse.json(
       {
         status: "partial",
         warnings: [
           {
             code: "POLICY_VARIANT_MAY_DIFFER",
-            message: "서버 오류로 인해 분석이 비정상 종료되었습니다: " + err.message,
+            message: "서버 오류로 인해 분석이 비정상 종료되었습니다: " + (err instanceof Error ? err.message : String(err)),
             node: "API_Route",
             userVisible: true,
           },

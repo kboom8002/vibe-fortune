@@ -69,11 +69,14 @@ export default function SignInPage() {
           name: userName,
         }));
 
-        // Set non-conflicting auth flag cookie while letting @supabase/ssr manage sb-* cookies
-        document.cookie = `vibe-auth-flag=1; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
+        const params = new URLSearchParams(window.location.search);
+        const nextParam = params.get("next");
+        const safeNext = nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
+          ? nextParam
+          : "/app/daily";
 
-        // Use hard redirect to ensure middleware picks up new auth cookies
-        window.location.href = "/app/daily";
+        // Use hard redirect to ensure proxy middleware picks up new auth cookies
+        window.location.href = safeNext;
       } else {
         setError("세션이 생성되지 않았습니다. 다시 시도해 주세요.");
       }

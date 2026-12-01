@@ -101,7 +101,7 @@ const CONTEXT_PROMPT_CHIPS = [
 
 export default function DailyPage() {
   const router = useRouter();
-  const [profile, setProfile] = useState<any>(null);
+  const [profile, setProfile] = useState<{ name?: string; timezone?: string; birthDateTime?: string; birthDate?: string; birthTime?: string; gender?: "male" | "female" | "other" | "unspecified"; chartResult?: unknown } | null>(null);
   const [valence, setValence] = useState(5);
   const [arousal, setArousal] = useState(5);
   const [energy, setEnergy] = useState(5);
@@ -117,26 +117,33 @@ export default function DailyPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const stored = localStorage.getItem("user-birth-profile");
-    if (!stored) {
-      router.push("/app/onboarding");
-      return;
-    }
-    setProfile(JSON.parse(stored));
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      const stored = localStorage.getItem("user-birth-profile");
+      if (!stored) {
+        router.push("/app/onboarding");
+        return;
+      }
+      setProfile(JSON.parse(stored));
 
-    try {
-      const lastReq = localStorage.getItem("last-forecast-request");
-      if (lastReq) {
-        const parsed = JSON.parse(lastReq);
-        if (parsed?.id) setRecentForecastId(parsed.id);
+      try {
+        const lastReq = localStorage.getItem("last-forecast-request");
+        if (lastReq) {
+          const parsed = JSON.parse(lastReq);
+          if (parsed?.id) setRecentForecastId(parsed.id);
+        }
+        const lastVibe = localStorage.getItem("last-vibe-checkin");
+        if (lastVibe) {
+          setHasPreviousVibe(true);
+        }
+      } catch {
+        // ignore
       }
-      const lastVibe = localStorage.getItem("last-vibe-checkin");
-      if (lastVibe) {
-        setHasPreviousVibe(true);
-      }
-    } catch {
-      // ignore
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   const applyVibePreset = (preset: VibePreset) => {

@@ -20,7 +20,7 @@ const DEFAULT_EVAL_BIRTH_PROFILE = {
 export async function runEvalHarness(samplesPath: string, runsPerSample: number = 3) {
   const fileContent = fs.readFileSync(samplesPath, "utf-8");
   const lines = fileContent.split("\n").filter((l) => l.trim() !== "");
-  const results: any[] = [];
+  const results: Record<string, unknown>[] = [];
 
   console.log(
     `[EvalRunner] Starting eval harness for ${lines.length} samples. Runs per sample: ${runsPerSample}`
@@ -50,8 +50,24 @@ export async function runEvalHarness(samplesPath: string, runsPerSample: number 
         userId: "local-user",
         requestId: `eval-${qbsItem.id}-run-${i}`,
         birthProfile: qbsItem.birthProfile || DEFAULT_EVAL_BIRTH_PROFILE,
+        ...(qbsItem.input?.vibeCheckIn
+          ? {
+              vibeCheckIn: {
+                id: `00000000-0000-4000-8000-00000000030${i}`,
+                userId: "local-user",
+                valence: qbsItem.input.vibeCheckIn.valence ?? 5,
+                arousal: qbsItem.input.vibeCheckIn.arousal ?? 5,
+                energy: qbsItem.input.vibeCheckIn.energy ?? 5,
+                focus: qbsItem.input.vibeCheckIn.focus ?? 5,
+                socialLoad: qbsItem.input.vibeCheckIn.socialLoad ?? 5,
+                sleepHours: qbsItem.input.vibeCheckIn.sleepHours,
+                oneLineEvent: qbsItem.input.vibeCheckIn.oneLineEvent,
+                createdAt: new Date().toISOString(),
+              },
+            }
+          : {}),
         recentRunReceipts: (qbsItem.input?.recentRunReceipts || []).map(
-          (r: any, idx: number) => ({
+          (r: { whatIDid?: string; whyIChoseIt?: string; whatAIHelped?: string; myJudgment?: string; whatIDeferred?: string; whatILearned?: string; nextAction?: string }, idx: number) => ({
             id: `00000000-0000-4000-8000-00000000010${idx}`,
             userId: "local-user",
             forecastOutputId: "00000000-0000-4000-8000-000000000200",
@@ -101,12 +117,12 @@ export async function runEvalHarness(samplesPath: string, runsPerSample: number 
           safetyFlags: finalState.safetyFlags,
           errors: finalState.errors,
         });
-      } catch (err: any) {
-        console.error(`  Run ${i + 1} failed:`, err.message);
+      } catch (err: unknown) {
+        console.error(`  Run ${i + 1} failed:`, (err instanceof Error ? err.message : String(err)));
         results.push({
           qbsId: qbsItem.id,
           runIndex: i,
-          error: err.message,
+          error: (err instanceof Error ? err.message : String(err)),
         });
       }
     }

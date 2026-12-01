@@ -123,8 +123,8 @@ export async function GET(
       contextTensor,
       conceptState,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Unhandled error in GET /api/forecast/[id]:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: (err instanceof Error ? err.message : String(err)) }, { status: 500 });
   }
 }

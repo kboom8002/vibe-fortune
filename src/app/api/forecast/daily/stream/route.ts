@@ -1,10 +1,21 @@
 import { NextRequest } from 'next/server';
-import { checkInputSafety, checkOutputSafety } from '@/lib/safety';
+import { checkInputSafety, checkOutputSafety, type SafetyFlag } from '@/lib/safety';
+import { SentenceSafetyBuffer } from '@/lib/safety/stream-buffer';
+import { resolveActiveChatProviderConfig, resolveOpenAITemperature } from '@/lib/llm/provider';
+import { requireAuthenticatedUser } from '@/lib/auth/guard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuthenticatedUser(req, {
+    scope: 'forecast_stream',
+    enforceAnonymousTrialLimit: true,
+  });
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   const body = await req.json();
   const { birthProfile, vibeData, personalContext, focusDomain, rlhfBias, userMessage } = body;
 
@@ -70,8 +81,8 @@ export async function POST(req: NextRequest) {
         send('chart', { chartResult, dailyLuck, monthlyLuck, annualLuck });
 
         // 3. Check if LLM is available
-        const apiKey = process.env.GOOGLE_API_KEY || process.env.OPENAI_API_KEY;
-        if (!apiKey) {
+        const llmConfig = resolveActiveChatProviderConfig();
+        if (!llmConfig.apiKey || llmConfig.provider === 'mock') {
           send('error', { message: 'No LLM API key configured' });
           controller.close();
           return;
@@ -108,10 +119,7 @@ export async function POST(req: NextRequest) {
         const userPrompt = `${forecastPromptFile}\n\n---\n## 입력 데이터\n${JSON.stringify(contextData, null, 2)}`;
 
         // 5. Stream LLM response using LangChain
-        const provider = process.env.GOOGLE_API_KEY ? 'google' : 'openai';
-        const model = process.env.GOOGLE_API_KEY
-          ? (process.env.GOOGLE_MODEL || 'gemini-2.5-flash')
-          : (process.env.OPENAI_MODEL || 'gpt-6-luna');
+        const { provider, model, apiKey } = llmConfig;
 
         const { SystemMessage, HumanMessage } = await import('@langchain/core/messages');
 
@@ -119,20 +127,20 @@ export async function POST(req: NextRequest) {
         let llm: any;
 
         if (provider === 'google') {
-          // @ts-ignore — optional dependency, only loaded when Google provider is configured
           const { ChatGoogleGenerativeAI } = await import('@langchain/google-genai');
           llm = new ChatGoogleGenerativeAI({
-            apiKey: process.env.GOOGLE_API_KEY!,
+            apiKey: apiKey!,
             model,
             temperature: 0.3,
             streaming: true,
           });
         } else {
           const { ChatOpenAI } = await import('@langchain/openai');
+          const temperature = resolveOpenAITemperature(model, 0.3);
           llm = new ChatOpenAI({
-            openAIApiKey: process.env.OPENAI_API_KEY!,
+            openAIApiKey: apiKey!,
             modelName: model,
-            temperature: 0.3,
+            ...(temperature !== undefined ? { temperature } : {}),
             streaming: true,
           });
         }
@@ -142,21 +150,57 @@ export async function POST(req: NextRequest) {
           new HumanMessage(userPrompt),
         ]);
 
+        const safetyBuffer = new SentenceSafetyBuffer();
+        const bufferedFlags: SafetyFlag[] = [];
         let fullText = '';
+
         for await (const chunk of streamResponse) {
           const token = typeof chunk.content === 'string' ? chunk.content : '';
           if (token) {
-            fullText += token;
-            send('token', { token });
+            const { emit, flags } = safetyBuffer.push(token);
+            if (flags.length > 0) bufferedFlags.push(...flags);
+            if (emit) {
+              fullText += emit;
+              send('token', { token: emit });
+            }
           }
         }
 
-        // 6. Safety Boundary Review on output before sending final summary (AGENTS.md §8)
+        const flushed = safetyBuffer.flush();
+        if (flushed.flags.length > 0) bufferedFlags.push(...flushed.flags);
+        if (flushed.emit) {
+          fullText += flushed.emit;
+          send('token', { token: flushed.emit });
+        }
+
+        // 6. Final full-text Safety Boundary Review & audit log persistence (AGENTS.md §8)
         const outputSafety = checkOutputSafety(fullText);
         const safeText = outputSafety.sanitizedOutput ?? fullText;
-        const safetyFlags = [...inputSafety.flags, ...outputSafety.flags];
+        const safetyFlags = [
+          ...inputSafety.flags,
+          ...bufferedFlags,
+          ...outputSafety.flags.filter((f) => f.type !== 'missing_boundary'),
+        ];
+
+        if (safetyFlags.length > 0 && auth.user?.id) {
+          for (const f of safetyFlags.slice(0, 5)) {
+            await auth.supabase
+              .from('safety_events')
+              .insert({
+                user_id: auth.user.id,
+                forecast_request_id: null,
+                event_type: f.type,
+                severity: f.severity || 'medium',
+                input_excerpt: f.message,
+                action_taken: f.action || 'logged',
+                created_at: new Date().toISOString(),
+              })
+              .then(() => {}, () => {});
+          }
+        }
 
         send('summary', { text: safeText, safetyFlags });
+        auth.markAnonymousTrialUsed();
         send('done', { timestamp: new Date().toISOString(), safetyFlags });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : 'Stream error';

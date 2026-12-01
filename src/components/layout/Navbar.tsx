@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
 import {
   Menu,
   X,
@@ -20,17 +21,39 @@ export function Navbar() {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileName, setProfileName] = useState<string | null>(null);
+  const [isAnonymous, setIsAnonymous] = useState(false);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("user-birth-profile");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed?.name) setProfileName(parsed.name);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const stored = localStorage.getItem("user-birth-profile");
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed?.name) setProfileName(parsed.name);
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
+    });
+
+    if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+      (async () => {
+        try {
+          const supabase = createClient();
+          const res = await supabase.auth.getUser();
+          if (!cancelled) {
+            setIsAnonymous(Boolean((res?.data?.user as { is_anonymous?: boolean } | null)?.is_anonymous));
+          }
+        } catch {
+          // ignore
+        }
+      })();
     }
+    return () => {
+      cancelled = true;
+    };
   }, [pathname]);
 
   const links = [
@@ -80,6 +103,15 @@ export function Navbar() {
               >
                 <UserCheck className="w-3 h-3 text-emerald-400" />
                 <span>{profileName}님</span>
+              </Link>
+            )}
+
+            {isAnonymous && (
+              <Link
+                href="/auth/sign-up?upgrade=1"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 transition-colors whitespace-nowrap"
+              >
+                체험 중 · 계정 전환
               </Link>
             )}
           </div>

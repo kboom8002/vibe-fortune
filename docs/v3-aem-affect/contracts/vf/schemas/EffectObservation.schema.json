@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://answerbiz.kr/ns/contracts/vf/EffectObservation.schema.json",
+  "title": "EffectObservation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "prescriptionRef",
+    "stimulusRef",
+    "vHatBefore",
+    "hoursBetween",
+    "confirmed",
+    "axisSchemaVersion"
+  ],
+  "properties": {
+    "prescriptionRef": {
+      "type": "string"
+    },
+    "stimulusRef": {
+      "type": "string"
+    },
+    "vHatBefore": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1
+      }
+    },
+    "vHatAfter": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1
+      }
+    },
+    "hoursBetween": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 36
+    },
+    "receiptCompleted": {
+      "type": "boolean"
+    },
+    "feedbackRating": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 5
+    },
+    "confirmed": {
+      "type": "boolean"
+    },
+    "axisSchemaVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+-(candidate|confirmed)-[0-9]+$"
+    }
+  },
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "userId"
+        ]
+      },
+      {
+        "required": [
+          "birthProfile"
+        ]
+      },
+      {
+        "required": [
+          "email"
+        ]
+      }
+    ]
+  }
+}

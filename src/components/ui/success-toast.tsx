@@ -17,22 +17,18 @@ export function SuccessToast({
   onDismiss,
   className,
 }: SuccessToastProps) {
-  const [visible, setVisible] = useState(!!message);
+  const [dismissedMsg, setDismissedMsg] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!message) {
-      setVisible(false);
-      return;
-    }
-    setVisible(true);
+    if (!message) return;
     const timer = setTimeout(() => {
-      setVisible(false);
+      setDismissedMsg(message);
       onDismiss?.();
     }, duration);
     return () => clearTimeout(timer);
   }, [message, duration, onDismiss]);
 
-  if (!visible || !message) return null;
+  if (!message || dismissedMsg === message) return null;
 
   return (
     <div

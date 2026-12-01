@@ -15,15 +15,19 @@ create table if not exists lifetime_fortunes (
 
 alter table lifetime_fortunes enable row level security;
 
+drop policy if exists "lifetime_fortunes_select_own" on lifetime_fortunes;
 create policy "lifetime_fortunes_select_own" on lifetime_fortunes
   for select using (auth.uid() = user_id);
 
+drop policy if exists "lifetime_fortunes_insert_own" on lifetime_fortunes;
 create policy "lifetime_fortunes_insert_own" on lifetime_fortunes
   for insert with check (auth.uid() = user_id);
 
+drop policy if exists "lifetime_fortunes_update_own" on lifetime_fortunes;
 create policy "lifetime_fortunes_update_own" on lifetime_fortunes
   for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+drop policy if exists "lifetime_fortunes_delete_own" on lifetime_fortunes;
 create policy "lifetime_fortunes_delete_own" on lifetime_fortunes
   for delete using (auth.uid() = user_id);
 

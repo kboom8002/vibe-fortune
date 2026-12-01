@@ -1,0 +1,13 @@
+{"id": "FC-001", "type": "coord_contract", "input": "checkin without axisSchemaVersion", "expect": "reject"}
+{"id": "FC-002", "type": "leak", "input": "GET /api/forecast/*", "expect": "no person_states fields"}
+{"id": "FC-003", "type": "prescription", "input": "registry returns L1 item", "expect": "excluded from candidates"}
+{"id": "FC-004", "type": "gate", "input": "decline", "expect": "preference unchanged; 7d exclusion"}
+{"id": "FC-005", "type": "gate", "input": "shown, no response 48h", "expect": "unchanged"}
+{"id": "FC-006", "type": "hard_constraint", "input": "23:30 local, candidate v2.mean=0.6", "expect": "excluded"}
+{"id": "FC-007", "type": "llm_free", "input": "PrescriptionNode run", "expect": "0 LLM calls"}
+{"id": "FC-008", "type": "lint", "input": "explanation contains '번아웃'", "expect": "lint fail"}
+{"id": "FC-009", "type": "lint", "input": "forecast text contains '반드시'", "expect": "lint fail"}
+{"id": "FC-010", "type": "isolation", "input": "research.* columns", "expect": "no birth/chart columns"}
+{"id": "FC-011", "type": "effect", "input": "user with n=3 observations", "expect": "B_u ≈ B_0 (prior dominates)"}
+{"id": "FC-012", "type": "hf1", "input": "150 users × 8 weeks", "expect": "arms balanced per user"}
+{"id": "FC-013", "type": "regression", "input": "manse goldset", "expect": "all pass"}

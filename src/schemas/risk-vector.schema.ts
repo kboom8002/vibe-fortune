@@ -5,6 +5,7 @@ export const RiskConceptSchema = z.enum([
   "overextension",
   "scopeLeak",
   "overclaim",
+  "overload",
   "burnout",
   "relationshipDryness",
   "emotionalOverreaction",
@@ -22,6 +23,7 @@ export const RiskVectorSchema = z.object({
   scopeLeak: RiskScoreSchema,
   overclaim: RiskScoreSchema,
   burnout: RiskScoreSchema,
+  overload: RiskScoreSchema.optional(), // ADR D-F2 non-clinical 1-release alias
   relationshipDryness: RiskScoreSchema,
   emotionalOverreaction: RiskScoreSchema,
   legalSafetyRisk: RiskScoreSchema,

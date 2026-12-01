@@ -36,7 +36,7 @@ export default function RunReceiptPage() {
     ? params.id[0]
     : (params.id as string) || "local-forecast";
 
-  const [forecast, setForecast] = useState<any>(null);
+  const [forecast, setForecast] = useState<{ summary?: string; grade?: string; requiredActions?: string[]; deferredActions?: string[]; boundaryNotes?: string[]; promptVersions?: Record<string, string> } | null>(null);
   const [copied, setCopied] = useState(false);
   const [showAdvancedFields, setShowAdvancedFields] = useState(false);
 
@@ -53,32 +53,39 @@ export default function RunReceiptPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    try {
-      const storedForecast = localStorage.getItem("last-generated-forecast");
-      if (storedForecast) {
-        const parsedForecast = JSON.parse(storedForecast);
-        setForecast(parsedForecast);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const storedForecast = localStorage.getItem("last-generated-forecast");
+        if (storedForecast) {
+          const parsedForecast = JSON.parse(storedForecast);
+          setForecast(parsedForecast);
 
-        // Auto-prefill whatIDid from checked actions on the Result page!
-        const savedChecksRaw = localStorage.getItem(`checked-actions-${forecastOutputIdStr}`);
-        if (savedChecksRaw && Array.isArray(parsedForecast.requiredActions)) {
-          const savedChecks = JSON.parse(savedChecksRaw) as Record<string, boolean>;
-          const checkedTexts = parsedForecast.requiredActions.filter(
-            (_: string, idx: number) => Boolean(savedChecks[idx])
-          );
-          if (checkedTexts.length > 0) {
-            setWhatIDid(checkedTexts.join(", "));
+          // Auto-prefill whatIDid from checked actions on the Result page!
+          const savedChecksRaw = localStorage.getItem(`checked-actions-${forecastOutputIdStr}`);
+          if (savedChecksRaw && Array.isArray(parsedForecast.requiredActions)) {
+            const savedChecks = JSON.parse(savedChecksRaw) as Record<string, boolean>;
+            const checkedTexts = parsedForecast.requiredActions.filter(
+              (_: string, idx: number) => Boolean(savedChecks[idx])
+            );
+            if (checkedTexts.length > 0) {
+              setWhatIDid(checkedTexts.join(", "));
+            }
+          }
+
+          // Auto-prefill first deferred action if available
+          if (Array.isArray(parsedForecast.deferredActions) && parsedForecast.deferredActions.length > 0) {
+            setWhatIDeferred(parsedForecast.deferredActions[0]);
           }
         }
-
-        // Auto-prefill first deferred action if available
-        if (Array.isArray(parsedForecast.deferredActions) && parsedForecast.deferredActions.length > 0) {
-          setWhatIDeferred(parsedForecast.deferredActions[0]);
-        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [forecastOutputIdStr]);
 
   const toggleTextItem = (currentValue: string, setter: (v: string) => void, item: string) => {
@@ -103,7 +110,7 @@ export default function RunReceiptPage() {
         throw new Error("실행 내역(What I Did)은 필수 입력 항목입니다.");
       }
 
-      let runReceipt: any = {
+      let runReceipt: Record<string, unknown> = {
         id: crypto.randomUUID(),
         userId: "local-user",
         forecastOutputId: forecastOutputIdStr,
@@ -152,8 +159,8 @@ export default function RunReceiptPage() {
       localStorage.setItem("run-receipts", serialized);
 
       router.push("/app/history");
-    } catch (err: any) {
-      setError(err.message || "실행 기록 저장 중 오류가 발생했습니다.");
+    } catch (err: unknown) {
+      setError((err instanceof Error ? err.message : undefined) || "실행 기록 저장 중 오류가 발생했습니다.");
     } finally {
       setLoading(false);
     }

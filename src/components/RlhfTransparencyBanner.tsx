@@ -2,21 +2,39 @@
 import { useState, useEffect } from 'react';
 import { Sparkles, RotateCcw } from 'lucide-react';
 
+interface RlhfBiasDisplay {
+  intensity_offset?: number;
+  risk_sensitivity?: number;
+  tone_preference?: string;
+  action_count_limit?: number;
+  intensityLevel?: number;
+  toneMode?: string;
+  actionLimit?: number;
+  domainWeights?: Record<string, number>;
+  tonePreference?: string;
+  detailLevel?: string;
+}
+
 export function RlhfTransparencyBanner() {
-  const [bias, setBias] = useState<any>(null);
+  const [bias, setBias] = useState<RlhfBiasDisplay | null>(null);
   const [visible, setVisible] = useState(true);
 
   useEffect(() => {
-    try {
-      const stored =
-        localStorage.getItem('local-rlhf-bias') ||
-        localStorage.getItem('rlhf-bias') ||
-        localStorage.getItem('rlhfBias');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed && Object.keys(parsed).length > 0) setBias(parsed);
-      }
-    } catch {}
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const stored =
+          localStorage.getItem('local-rlhf-bias') ||
+          localStorage.getItem('rlhf-bias') ||
+          localStorage.getItem('rlhfBias');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed && Object.keys(parsed).length > 0) setBias(parsed);
+        }
+      } catch {}
+    });
+    return () => { cancelled = true; };
   }, []);
 
   if (!bias || !visible) return null;

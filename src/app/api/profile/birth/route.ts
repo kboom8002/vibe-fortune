@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     const chart = calculateChart({
       birthDateTime,
       timezone,
-      gender: gender as any,
+      gender: gender as "male" | "female" | "other" | "unspecified",
     });
 
     const consistency = checkChartConsistency(chart, providedChart);
@@ -58,11 +58,20 @@ export async function POST(request: Request) {
 
     const majorLuck = calculateMajorLuck({
       chart,
-      gender: gender as any,
+      gender: gender as "male" | "female" | "other" | "unspecified",
     });
 
-    // Save to birth_profiles
-    const birthProfileId = crypto.randomUUID();
+    // Reuse existing birth_profile row for this user so profile edits do not duplicate rows
+    const { data: existingBp } = await supabase
+      .from("birth_profiles")
+      .select("id, created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const birthProfileId = existingBp?.id || crypto.randomUUID();
+    const nowIso = new Date().toISOString();
     const birthProfileData = {
       id: birthProfileId,
       user_id: user.id,
@@ -73,16 +82,20 @@ export async function POST(request: Request) {
       birth_location: birthLocation || null,
       provided_chart: providedChart || null,
       calculation_policy: calculationPolicy,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      created_at: existingBp?.created_at || nowIso,
+      updated_at: nowIso,
     };
 
     const { error: bpError } = await supabase
       .from("birth_profiles")
-      .upsert(birthProfileData);
+      .upsert(birthProfileData, { onConflict: "id" });
 
     if (bpError) {
       console.error("Error saving birth profile to Supabase:", bpError);
+      return NextResponse.json(
+        { error: "출생 프로필 저장에 실패했습니다.", detail: bpError.message },
+        { status: 500 }
+      );
     }
 
     // Save to manse_charts
@@ -133,8 +146,8 @@ export async function POST(request: Request) {
       console.error("Error saving major luck cycles to Supabase:", luckError);
     }
 
-    const warnings = chart.warnings.map(w => ({
-      code: w as any,
+    const warnings: Array<{ code: string; message: string; node: string; userVisible: boolean }> = chart.warnings.map(w => ({
+      code: w,
       message: `만세력 연산 경고: ${w}`,
       node: "API_Profile_Birth",
       userVisible: true,
@@ -142,7 +155,7 @@ export async function POST(request: Request) {
 
     if (consistency.status === "mismatched") {
       warnings.push({
-        code: "CHART_CONSISTENCY_MISMATCH" as any,
+        code: "CHART_CONSISTENCY_MISMATCH",
         message: consistency.note || "사용자 제공 명식과 계산된 명식이 일치하지 않습니다.",
         node: "API_Profile_Birth",
         userVisible: true,
@@ -173,14 +186,14 @@ export async function POST(request: Request) {
     BirthProfileResponseSchema.parse(responseData);
 
     return NextResponse.json(responseData);
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Unhandled error in POST /api/profile/birth:", err);
     return NextResponse.json(
       {
         warnings: [
           {
             code: "POLICY_VARIANT_MAY_DIFFER",
-            message: "서버 오류: " + err.message,
+            message: "서버 오류: " + (err instanceof Error ? err.message : String(err)),
             node: "API_Profile_Birth",
             userVisible: true,
           },

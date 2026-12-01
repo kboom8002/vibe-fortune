@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { runAgentWorkflow } from "@/lib/agent/graph";
 import { MonthlyForecastRequestSchema } from "@/schemas/api-contracts.schema";
+import { normalizePersonalContext } from "@/schemas/personal-context.schema";
 import { VibeFortuneAgentState } from "@/lib/agent/state";
-import { createClient } from "@/lib/supabase/server";
+import { requireAuthenticatedUser } from "@/lib/auth/guard";
+import { llmProvider } from "@/lib/llm/provider";
 import { calculateDailyLuckRange, calculateChart } from "@/lib/manse";
 import { STEM_ELEMENTS, type HeavenlyStem } from "@/lib/manse/constants";
 
@@ -61,13 +63,22 @@ function getWeekMidpointDate(monthYear: number, monthNum: number, weekIndex: num
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    const userId = user ? user.id : "local-user";
+    const auth = await requireAuthenticatedUser(request, {
+      scope: "forecast_monthly",
+      enforceAnonymousTrialLimit: true,
+    });
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const { user, supabase } = auth;
+    const userId = user.id;
 
     const body = await request.json();
     
     // 1. Validate request with Zod
+    if (body && typeof body === "object" && "personalContext" in body && body.personalContext) {
+      body.personalContext = normalizePersonalContext(body.personalContext);
+    }
     const parsed = MonthlyForecastRequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -88,7 +99,7 @@ export async function POST(request: Request) {
     }
 
     const { targetMonth, currentFocus, userMessage, vibeCheckIn } = parsed.data;
-    const personalContext = body.personalContext || undefined;
+    const personalContext = parsed.data.personalContext || undefined;
 
     // 2. Resolve BirthProfile (request body -> Supabase DB -> demo fallback unless disabled)
     let birthProfile = body.birthProfile;
@@ -101,15 +112,17 @@ export async function POST(request: Request) {
           .order("created_at", { ascending: false })
           .limit(1)
           .maybeSingle();
-        if (bpData) {
+        if (bpData && bpData.birth_datetime) {
           birthProfile = {
             id: bpData.id,
             userId: bpData.user_id,
             name: bpData.name || "사용자",
-            birthDateTime: bpData.birth_datetime_utc || "1990-05-01T14:30:00+09:00",
-            timezone: bpData.birth_timezone || "Asia/Seoul",
+            birthDateTime: bpData.birth_datetime,
+            timezone: bpData.timezone || "Asia/Seoul",
             gender: bpData.gender || "male",
-            calculationPolicy: bpData.calculation_policy_json || {
+            birthLocation: bpData.birth_location || undefined,
+            providedChart: bpData.provided_chart || body.providedChart || undefined,
+            calculationPolicy: bpData.calculation_policy || {
               yearBoundary: "lichun",
               monthBoundary: "solar_terms",
               dayEpoch: "verified_jdn_epoch",
@@ -187,7 +200,7 @@ export async function POST(request: Request) {
       warnings: [],
       errors: [],
       runtime: {
-        provider: "mock",
+        provider: llmProvider.getDefaultProvider(),
         startedAt: new Date().toISOString(),
         nodeHistory: [],
         retryCount: 0,
@@ -195,7 +208,7 @@ export async function POST(request: Request) {
     };
 
     // 3. Trigger LangGraph workflow!
-    const finalState = await runAgentWorkflow(initialState);
+    const finalState = await runAgentWorkflow(initialState, { supabase });
 
     // 4. Determine status based on safety and errors
     let status: "ok" | "blocked" | "onboarding_required" | "partial" = "ok";
@@ -209,7 +222,7 @@ export async function POST(request: Request) {
 
     // 5. Calculate deterministic 4-week breakdown
     const WEEK_LABELS = ["1주차", "2주차", "3주차", "4주차"];
-    let weeklyBreakdown: {
+    const weeklyBreakdown: {
       weekLabel: string;
       dominantElement: FiveElement;
       elementEmoji: string;
@@ -251,7 +264,18 @@ export async function POST(request: Request) {
       // If weekly breakdown calculation fails, return empty array (non-blocking)
     }
 
-    const oj = (finalState.finalOutput?.outputJson || {}) as Record<string, any>;
+    const oj = (finalState.finalOutput?.outputJson || {}) as {
+      oneLineConclusion?: string;
+      summary?: string;
+      monthlyConceptPortfolio?: string[];
+      monthlyRiskPortfolio?: string[];
+      evidenceTarget?: string[];
+      boundaryPolicy?: string[];
+      revenuePolicy?: string[];
+      relationshipPolicy?: string[];
+      recoveryPolicy?: string[];
+      monthlyActionCalendar?: unknown[];
+    };
     const evidenceTarget = oj.evidenceTarget || ["핵심 성과 지표(KPI) 및 실행 산출물 3건 문서화"];
     const boundaryPolicy = oj.boundaryPolicy || (finalState.actionPolicy?.boundaryNotes || ["비핵심 요청 거절 및 에너지 경계선 유지"]);
     const defaultActionCalendar = [
@@ -296,6 +320,10 @@ export async function POST(request: Request) {
         }
       : undefined;
 
+    if (status === "ok" || status === "partial") {
+      auth.markAnonymousTrialUsed();
+    }
+
     return NextResponse.json({
       status,
       forecastOutput,
@@ -306,14 +334,14 @@ export async function POST(request: Request) {
       warnings: finalState.warnings,
       safetyFlags: finalState.safetyFlags,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return NextResponse.json(
       {
         status: "partial",
         warnings: [
           {
             code: "POLICY_VARIANT_MAY_DIFFER",
-            message: "서버 오류로 인해 분석이 비정상 종료되었습니다: " + err.message,
+            message: "서버 오류로 인해 분석이 비정상 종료되었습니다: " + (err instanceof Error ? err.message : String(err)),
             node: "API_Route",
             userVisible: true,
           },

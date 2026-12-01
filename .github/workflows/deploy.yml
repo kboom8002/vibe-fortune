@@ -3,6 +3,8 @@ name: Deploy
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 env:
@@ -11,6 +13,7 @@ env:
 jobs:
   deploy:
     name: Deploy to Vercel
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
     env:

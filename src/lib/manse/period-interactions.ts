@@ -148,7 +148,7 @@ export function analyzePeriodInteractions(
     }
 
     // 7. Self Penalty (자형)
-    if (branch === baseBranch && SELF_PENALTIES.includes(branch as any)) {
+    if (branch === baseBranch && (SELF_PENALTIES as readonly string[]).includes(branch)) {
       details.push({
         type: "penalty",
         description: `자형 감지: ${sourceType} 지지 [${branch}]가 원국 ${base.name} [${baseBranch}]과 자형(自刑)을 이룹니다. 스스로 스트레스를 만들지 않도록 주의하십시오.`,
@@ -164,7 +164,7 @@ export function analyzePeriodInteractions(
   // 8. Triple Harmony (삼합)
   for (const [b1, b2, b3, element] of TRIPLE_HARMONIES) {
     const harmonyBranches = [b1, b2, b3];
-    if (harmonyBranches.includes(branch as any)) {
+    if ((harmonyBranches as readonly string[]).includes(branch)) {
       const needed = harmonyBranches.filter(b => b !== branch);
       if (baseBranchStrs.includes(needed[0]) && baseBranchStrs.includes(needed[1])) {
         details.push({
@@ -180,7 +180,7 @@ export function analyzePeriodInteractions(
   // 9. Triple Penalty (삼형 - 무은지형, 지세지형)
   for (const [b1, b2, b3, penaltyName] of THREE_PENALTIES_TRIPLE) {
     const penaltyBranches = [b1, b2, b3];
-    if (penaltyBranches.includes(branch as any)) {
+    if ((penaltyBranches as readonly string[]).includes(branch)) {
       const needed = penaltyBranches.filter(b => b !== branch);
       if (baseBranchStrs.includes(needed[0]) && baseBranchStrs.includes(needed[1])) {
         details.push({

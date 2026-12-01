@@ -1,13 +1,15 @@
 /**
- * RAG Context Builder (Phase 2)
+ * RAG Context Builder (Phase 2 + B2L Living Canon B21·G04 Classical Grounding Integration)
  *
  * Aggregates historical user data — recent forecasts, vibe check-in patterns,
- * and run receipt insights — into a structured RAGContext that can be injected
- * into forecast generation prompts for continuity and personalisation.
- *
- * Works with both localStorage data (client-side) and database data (server-side)
- * by accepting plain objects as input.
+ * run receipt insights, and Book-to-Life (B2L) K4 Classical Mingli Grounding Capsules —
+ * into a structured RAGContext that can be injected into forecast generation prompts.
  */
+
+import {
+  buildB2LClassicalGroundingContext,
+  type B2LClassicalGroundingCapsule,
+} from "./b2l-canon-bridge";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -22,6 +24,8 @@ export interface RAGContext {
   runReceiptInsights: string;
   /** Recurring themes detected across all sources */
   personalPatterns: string;
+  /** Book-to-Life (B2L) Living Canon B21·G04 & East-West Constellation Grounding Capsule */
+  b2lClassicalGrounding?: B2LClassicalGroundingCapsule;
 }
 
 export interface BuildRAGContextOptions {
@@ -29,6 +33,11 @@ export interface BuildRAGContextOptions {
   recentVibes?: VibeLike[];
   recentReceipts?: ReceiptLike[];
   chart?: ChartLike;
+  currentVibe?: VibeLike;
+  riskVector?: Record<string, unknown>;
+  policyMode?: string;
+  currentFocus?: string;
+  divineKillers?: Array<{ type: string; position?: string } | string>;
 }
 
 // Loose input shapes so callers don't need exact schema types
@@ -46,6 +55,7 @@ interface VibeLike {
   arousal: number;
   focus: number;
   socialLoad: number;
+  sleepHours?: number;
   createdAt?: string;
 }
 
@@ -60,6 +70,18 @@ interface ChartLike {
   dayMaster?: {
     stem: string;
     element: string;
+    strength?: {
+      score: number;
+      judgment: "strong" | "weak" | "balanced";
+    };
+    yongSin?: string;
+    johuYongSin?: string;
+    sangSin?: string;
+    climateSeasonLabel?: string;
+    classicalAnchorUri?: string;
+  };
+  pillars?: {
+    month?: { stem?: string; branch?: string; label?: string };
   };
   fiveElementDistribution?: Record<string, number>;
 }
@@ -126,7 +148,6 @@ function analyzeVibePatterns(vibes: VibeLike[]): string {
 
   if (recent.length >= 3) {
     const mid = Math.floor(recent.length / 2);
-    // "recent" is sorted newest-first so first half = more recent
     const recentHalf = recent.slice(0, mid);
     const olderHalf = recent.slice(mid);
 
@@ -206,8 +227,13 @@ function extractPersonalPatterns(
 
   // Element-based pattern from chart
   if (chart?.dayMaster) {
-    const { stem, element } = chart.dayMaster;
+    const { stem, element, yongSin, johuYongSin, sangSin, climateSeasonLabel } = chart.dayMaster;
     patterns.push(`일간: ${stem} (${element}) — 원소적 성향이 운세 해석에 반영됩니다.`);
+    if (yongSin || johuYongSin || sangSin) {
+      patterns.push(
+        `3대 명리 고전 입체 용신: 억부용신=${yongSin || element}, 조후용신=${johuYongSin || yongSin || element}, 상신(보호축)=${sangSin || element}${climateSeasonLabel ? ` (${climateSeasonLabel})` : ""}`
+      );
+    }
   }
 
   if (chart?.fiveElementDistribution) {
@@ -253,10 +279,7 @@ function extractPersonalPatterns(
 // ---------------------------------------------------------------------------
 
 /**
- * Build a RAGContext from recent user data.
- *
- * Accepts any shape of forecast, vibe, receipt, and chart objects — making it
- * compatible with both localStorage (client) and database (server) sources.
+ * Build a RAGContext from recent user data + B2L Living Canon B21·G04 Classical Grounding.
  */
 export function buildRAGContext(options: BuildRAGContextOptions): RAGContext {
   const {
@@ -264,6 +287,11 @@ export function buildRAGContext(options: BuildRAGContextOptions): RAGContext {
     recentVibes = [],
     recentReceipts = [],
     chart,
+    currentVibe,
+    riskVector,
+    policyMode,
+    currentFocus,
+    divineKillers,
   } = options;
 
   // Sort forecasts newest-first and take top N
@@ -271,11 +299,24 @@ export function buildRAGContext(options: BuildRAGContextOptions): RAGContext {
     .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime())
     .slice(0, MAX_FORECASTS);
 
+  const effectiveVibe = currentVibe || recentVibes[0];
+  const b2lClassicalGrounding = chart
+    ? buildB2LClassicalGroundingContext({
+        chart,
+        vibe: effectiveVibe,
+        riskVector: riskVector as Record<string, unknown> | undefined,
+        policyMode,
+        currentFocus,
+        divineKillers,
+      })
+    : undefined;
+
   return {
     recentForecasts: sortedForecasts.map((fc, i) => summarizeForecast(fc, i)),
     recentVibePatterns: analyzeVibePatterns(recentVibes),
     runReceiptInsights: analyzeReceipts(recentReceipts),
     personalPatterns: extractPersonalPatterns(recentVibes, recentReceipts, chart),
+    ...(b2lClassicalGrounding ? { b2lClassicalGrounding } : {}),
   };
 }
 
@@ -312,6 +353,12 @@ export function formatRAGContextForPrompt(ctx: RAGContext): string {
   sections.push("## 개인 패턴");
   sections.push(ctx.personalPatterns);
   sections.push("");
+
+  // B2L Living Canon B21·G04 Classical Grounding Capsule
+  if (ctx.b2lClassicalGrounding) {
+    sections.push(ctx.b2lClassicalGrounding.promptBlockKo);
+    sections.push("");
+  }
 
   sections.push("---");
   sections.push("위 컨텍스트를 반영하여 사용자에게 연속성 있고 개인화된 운세를 제공하세요.");

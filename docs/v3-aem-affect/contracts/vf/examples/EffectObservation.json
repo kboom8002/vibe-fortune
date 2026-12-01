@@ -1,0 +1,17 @@
+{
+  "prescriptionRef": "rx:1",
+  "stimulusRef": "reg:audio/ambient-0412",
+  "vHatBefore": {
+    "v2": 0.5,
+    "d2": -0.2
+  },
+  "vHatAfter": {
+    "v2": 0.1,
+    "d2": 0.3
+  },
+  "hoursBetween": 26,
+  "receiptCompleted": true,
+  "feedbackRating": 4,
+  "confirmed": true,
+  "axisSchemaVersion": "5.0-candidate-1"
+}

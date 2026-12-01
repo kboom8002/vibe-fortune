@@ -6,6 +6,7 @@ import { TrendingUp, Target, AlertTriangle, Sparkles, ArrowUpRight, ArrowDownRig
 import { GapAnalysisPanel } from "@/components/gap-analysis-panel";
 import { VibePrescriptionPanel } from "@/components/vibe-prescription-panel";
 import DisclaimerBanner from "@/components/DisclaimerBanner";
+import { calculateDailyLuckRange } from "@/lib/manse";
 
 // ── Types & helpers for 7-day rhythm (client-side fallback) ──
 
@@ -182,9 +183,21 @@ function DailyRhythmChart({ rhythm }: { rhythm: DailyRhythmEntry[] }) {
 
 // ─────────────────────────────────────────────────────────
 
+interface LocalReceiptLike { whatIDid?: string; whatIDeferred?: string; whatILearned?: string; }
+interface WeeklyDataLike {
+  conclusion: string;
+  coreConcept: { name: string; state: string; confidence: number };
+  gapAnalysis: string;
+  targets: { evidence: string[]; boundary: string[]; conversion: string[] };
+  riskTrajectory: Array<{ day: string; level: string; primaryRisk?: string }>;
+  actionPolicy?: { required: string[]; forbidden: string[] };
+  runReceiptSummary: { completedCount: number; deferredCount: number; repeatedPatterns: string[] };
+  reflection: string;
+}
+
 export default function WeeklyPage() {
-  const [data, setData] = useState<any>(null);
-  const [richData, setRichData] = useState<any>(null);
+  const [data, setData] = useState<WeeklyDataLike | null>(null);
+  const [richData, setRichData] = useState<{ gapAnalysis?: Parameters<typeof GapAnalysisPanel>[0]["gapAnalysis"]; vibePrescription?: Parameters<typeof VibePrescriptionPanel>[0] } | null>(null);
   const [dailyRhythm, setDailyRhythm] = useState<DailyRhythmEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -195,9 +208,9 @@ export default function WeeklyPage() {
         const now = new Date();
         const from = now.toISOString().split("T")[0];
 
-        let personalContext: any = undefined;
-        let birthProfile: any = undefined;
-        let recentRunReceipts: any[] = [];
+        let personalContext: Record<string, unknown> | undefined = undefined;
+        let birthProfile: Record<string, unknown> | undefined = undefined;
+        let recentRunReceipts: LocalReceiptLike[] = [];
         try {
           const storedCtx = localStorage.getItem("personal-context");
           if (storedCtx) personalContext = JSON.parse(storedCtx);
@@ -237,8 +250,8 @@ export default function WeeklyPage() {
           const wr = apiData.weeklyReview || (fo && (fo.outputJson || fo)) || null;
           if (wr || fo) {
             const src = { ...(fo || {}), ...((fo && fo.outputJson) || {}), ...(apiData.weeklyReview || {}) };
-            const completedFromLocal = recentRunReceipts.filter((r: any) => Boolean(r.whatIDid)).length;
-            const deferredFromLocal = recentRunReceipts.filter((r: any) => Boolean(r.whatIDeferred && r.whatIDeferred !== "N/A")).length;
+            const completedFromLocal = recentRunReceipts.filter((r: LocalReceiptLike) => Boolean(r.whatIDid)).length;
+            const deferredFromLocal = recentRunReceipts.filter((r: LocalReceiptLike) => Boolean(r.whatIDeferred && r.whatIDeferred !== "N/A")).length;
             const rawSummary = src.runReceiptSummary;
             const normalizedReceiptSummary =
               rawSummary && typeof rawSummary === "object"
@@ -256,25 +269,25 @@ export default function WeeklyPage() {
                       typeof rawSummary === "string" && rawSummary
                         ? [rawSummary]
                         : recentRunReceipts.length > 0
-                          ? recentRunReceipts.slice(0, 2).map((r: any) => r.whatILearned || r.whatIDid).filter(Boolean)
+                          ? recentRunReceipts.slice(0, 2).map((r: LocalReceiptLike) => r.whatILearned || r.whatIDid).filter(Boolean)
                           : ["최근 7일 실행 기록을 축적하여 주간 패턴을 추적합니다"],
                   };
 
             const mapped = {
               conclusion: src.oneLineConclusion || src.conclusion || src.summary || fo?.outputMarkdown?.substring(0, 200) || "",
               coreConcept: {
-                name: src.weeklyCoreConcept || src.coreConcept || "정리·통합 (Consolidation)",
+                name: String(src.weeklyCoreConcept || src.coreConcept || "정리·통합 (Consolidation)"),
                 state: src.weeklyCoreConcept || src.conceptState || "consolidation",
                 confidence: 0.85,
               },
-              gapAnalysis: src.weeklyPrimaryGap || src.gapAnalysis || "근거 확보와 경계 설정을 병행하여 주간 실행 밀도를 높이세요.",
+              gapAnalysis: String(src.weeklyPrimaryGap || src.gapAnalysis || "근거 확보와 경계 설정을 병행하여 주간 실행 밀도를 높이세요."),
               targets: {
-                evidence: Array.isArray(src.weeklyEvidenceTarget) ? src.weeklyEvidenceTarget : [src.weeklyEvidenceTarget || "핵심 과제 2건 완료 및 검증"],
+                evidence: Array.isArray(src.weeklyEvidenceTarget) ? src.weeklyEvidenceTarget.map(String) : [String(src.weeklyEvidenceTarget || "핵심 과제 2건 완료 및 검증")],
                 boundary: Array.isArray(src.weeklyBoundaryTarget) ? src.weeklyBoundaryTarget : [src.weeklyBoundaryTarget || "과도한 야근 및 무리한 확약 주의"],
                 conversion: Array.isArray(src.weeklyConversionTarget) ? src.weeklyConversionTarget : [src.weeklyConversionTarget || "아이디어를 주간 실행 체크리스트로 전환"],
               },
               riskTrajectory: Array.isArray(src.riskTrajectory) && src.riskTrajectory.length > 0
-                ? src.riskTrajectory.map((rt: any, idx: number) => ({
+                ? src.riskTrajectory.map((rt: { day?: string; level?: string; riskLevel?: string; primaryRisk?: string }, idx: number) => ({
                     day: rt.day || ["월", "화", "수", "목", "금", "토", "일"][idx] || `D+${idx}`,
                     level: rt.level || rt.riskLevel || "medium",
                     primaryRisk: rt.primaryRisk,
@@ -316,7 +329,7 @@ export default function WeeklyPage() {
       }
     };
 
-    /** Generate local 7-day rhythm from localStorage chart data */
+    /** Generate local 7-day rhythm using deterministic Manse engine fallback */
     const generateLocalDailyRhythm = () => {
       try {
         const storedChart = localStorage.getItem("user-manse-chart");
@@ -326,49 +339,44 @@ export default function WeeklyPage() {
         const dmElement: FiveElement = (chart.dayMaster?.element as FiveElement) || "earth";
 
         const DAY_LABELS = ["월", "화", "수", "목", "금", "토", "일"];
-        const STEMS = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"];
-        const BRANCHES = ["子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"];
-
         const now = new Date();
         const day = now.getDay();
         const diff = day === 0 ? -6 : 1 - day;
         const monday = new Date(now);
         monday.setDate(now.getDate() + diff);
+        const sunday = new Date(monday);
+        sunday.setDate(monday.getDate() + 6);
 
-        const rhythm: DailyRhythmEntry[] = [];
-        for (let i = 0; i < 7; i++) {
-          const d = new Date(monday);
-          d.setDate(monday.getDate() + i);
+        const toYmd = (d: Date) =>
+          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-          const y = d.getFullYear();
-          const m = d.getMonth() + 1;
-          const dd = d.getDate();
-          const jdn = Math.floor(367 * y - Math.floor(7 * (y + Math.floor((m + 9) / 12)) / 4) + Math.floor(275 * m / 9) + dd + 1721013.5);
-          const stemIdx = ((jdn - 1) % 10 + 10) % 10;
-          const branchIdx = ((jdn - 1) % 12 + 12) % 12;
+        const range = calculateDailyLuckRange({
+          from: toYmd(monday),
+          to: toYmd(sunday),
+          timezone: "Asia/Seoul",
+        });
 
-          const stem = STEMS[stemIdx];
+        const rhythm: DailyRhythmEntry[] = range.days.slice(0, 7).map((entry, i) => {
+          const stem = entry.pillar.stem;
           const element = STEM_ELEMENT_MAP[stem] || "earth";
-          const dateStr = `${y}-${String(m).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
-
-          rhythm.push({
-            date: dateStr,
-            dayLabel: DAY_LABELS[i],
+          return {
+            date: entry.date,
+            dayLabel: DAY_LABELS[i] || "",
             stem,
-            branch: BRANCHES[branchIdx],
+            branch: entry.pillar.branch,
             element,
             elementEmoji: ELEMENT_EMOJI[element],
             energyLevel: getEnergyLevel(dmElement, element),
             focusArea: ELEMENT_FOCUS[element],
-          });
-        }
+          };
+        });
         setDailyRhythm(rhythm);
       } catch {
         // Ignore fallback generation errors
       }
     };
 
-    const generateLocalWeekly = (recentReceipts: any[] = []) => {
+    const generateLocalWeekly = (recentReceipts: LocalReceiptLike[] = []) => {
       const storedChart = localStorage.getItem("user-manse-chart");
       let dmInfo = "토(earth)";
       if (storedChart) {
@@ -378,8 +386,8 @@ export default function WeeklyPage() {
         } catch { /* ignore */ }
       }
 
-      const completedCount = recentReceipts.filter((r: any) => Boolean(r.whatIDid)).length;
-      const deferredCount = recentReceipts.filter((r: any) => Boolean(r.whatIDeferred && r.whatIDeferred !== "N/A")).length;
+      const completedCount = recentReceipts.filter((r: LocalReceiptLike) => Boolean(r.whatIDid)).length;
+      const deferredCount = recentReceipts.filter((r: LocalReceiptLike) => Boolean(r.whatIDeferred && r.whatIDeferred !== "N/A")).length;
 
       const weeklyData = {
         conclusion: `이번 주는 일간 ${dmInfo}의 기류 아래, 확장보다는 정리와 점검에 적합한 주간입니다. 충동적 결정을 유보하고, 기존 프로젝트의 완결도를 높이는 데 집중하세요.`,
@@ -403,7 +411,7 @@ export default function WeeklyPage() {
           deferredCount,
           repeatedPatterns:
             recentReceipts.length > 0
-              ? recentReceipts.slice(0, 2).map((r: any) => r.whatILearned || r.whatIDid).filter(Boolean)
+              ? recentReceipts.slice(0, 2).map((r: LocalReceiptLike) => r.whatILearned || r.whatIDid || "").filter((x): x is string => Boolean(x))
               : ["오전 집중 블록에서 실행 완료율이 높고, 오후 늦은 시간대 결정 보류가 유리함"],
         },
         reflection: "지난 주 보류했던 의사결정 중, 이번 주에 처리할 수 있는 것은 무엇인가요?",
@@ -502,7 +510,7 @@ export default function WeeklyPage() {
               핵심 컨셉 상태
             </h3>
             <div className="flex items-center gap-4">
-              <span className="text-2xl font-bold text-indigo-400">{mockData.coreConcept.name}</span>
+              <span className="text-2xl font-bold text-indigo-400">{String(mockData.coreConcept.name)}</span>
               <span className="text-xs px-2 py-1 rounded-full bg-indigo-950/30 border border-indigo-900/30 text-indigo-400">
                 {mockData.coreConcept.state}
               </span>
@@ -516,7 +524,7 @@ export default function WeeklyPage() {
               <AlertTriangle className="w-4 h-4 text-amber-400" />
               갭 분석
             </h3>
-            <p className="text-sm text-zinc-400 leading-relaxed">{mockData.gapAnalysis}</p>
+            <p className="text-sm text-zinc-400 leading-relaxed">{String(mockData.gapAnalysis)}</p>
           </div>
 
           {/* Targets */}
@@ -634,7 +642,7 @@ export default function WeeklyPage() {
               주간 리스크 궤적
             </h3>
             <div className="grid grid-cols-7 gap-2">
-              {mockData.riskTrajectory.map((d: any, i: number) => (
+              {mockData.riskTrajectory.map((d, i: number) => (
                 <div key={i} className="text-center space-y-2">
                   <span className="text-xs text-zinc-500 font-medium">{d.day}</span>
                   <div className={`mx-auto w-8 h-8 rounded-lg flex items-center justify-center ${

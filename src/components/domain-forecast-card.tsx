@@ -45,12 +45,16 @@ interface DomainForecast {
   domain: string;
   headline?: string;
   narrative?: string;
-  elementInfluence: string;
-  riskLevel: string;
+  insight?: string;
+  doAction?: string;
+  dontAction?: string;
+  elementInfluence?: string;
+  riskLevel?: string;
+  policyMode?: string;
   mode?: string;
-  requiredActions: string[];
-  forbiddenActions: string[];
-  activatedConcepts: string[];
+  requiredActions?: string[];
+  forbiddenActions?: string[];
+  activatedConcepts?: string[];
 }
 
 interface Props {
@@ -62,9 +66,26 @@ export function DomainForecastCard({ forecast, isExpanded: defaultExpanded = fal
   const [expanded, setExpanded] = useState(defaultExpanded);
   const icon = DOMAIN_ICONS[forecast.domain] || "📊";
   const label = DOMAIN_LABELS_KO[forecast.domain] || forecast.domain;
-  const riskColor = RISK_COLORS[forecast.riskLevel] || "#94a3b8";
-  const elementColor = ELEMENT_COLORS[forecast.elementInfluence] || "#94a3b8";
-  const elementKo = ELEMENT_KO[forecast.elementInfluence] || forecast.elementInfluence;
+  const displayMode = forecast.policyMode || forecast.mode || "Consolidation";
+  const narrativeText = forecast.narrative || forecast.insight;
+  const requiredActions = Array.isArray(forecast.requiredActions)
+    ? forecast.requiredActions
+    : forecast.doAction
+      ? [forecast.doAction]
+      : [];
+  const forbiddenActions = Array.isArray(forecast.forbiddenActions)
+    ? forecast.forbiddenActions
+    : forecast.dontAction
+      ? [forecast.dontAction]
+      : [];
+  const activatedConcepts = Array.isArray(forecast.activatedConcepts)
+    ? forecast.activatedConcepts
+    : [];
+  const elementKey = forecast.elementInfluence || "earth";
+  const riskKey = forecast.riskLevel || "medium";
+  const riskColor = RISK_COLORS[riskKey] || "#94a3b8";
+  const elementColor = ELEMENT_COLORS[elementKey] || "#94a3b8";
+  const elementKo = ELEMENT_KO[elementKey] || elementKey;
 
   return (
     <div style={{
@@ -94,7 +115,7 @@ export function DomainForecastCard({ forecast, isExpanded: defaultExpanded = fal
           {forecast.headline && (
             <div style={{ color: "#94a3b8", fontSize: "13px", marginTop: "2px" }}>{forecast.headline}</div>
           )}
-          <div style={{ color: "#64748b", fontSize: "12px", marginTop: "2px" }}>모드: {forecast.mode || "Consolidation"}</div>
+          <div style={{ color: "#64748b", fontSize: "12px", marginTop: "2px" }}>모드: {displayMode}</div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <span style={{
@@ -121,34 +142,34 @@ export function DomainForecastCard({ forecast, isExpanded: defaultExpanded = fal
 
       {expanded && (
         <div style={{ padding: "0 20px 20px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-          {forecast.narrative && (
+          {narrativeText && (
             <p style={{
               color: "#cbd5e1", fontSize: "14px", lineHeight: "1.8",
               marginTop: "16px", marginBottom: "16px",
               whiteSpace: "pre-line",
-            }}>{forecast.narrative}</p>
+            }}>{narrativeText}</p>
           )}
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
             <div>
               <div style={{ color: "#22c55e", fontSize: "12px", fontWeight: 600, marginBottom: "6px" }}>✅ 필수 행동</div>
-              {forecast.requiredActions.map((a, i) => (
+              {requiredActions.map((a, i) => (
                 <div key={i} style={{ color: "#94a3b8", fontSize: "13px", marginBottom: "4px" }}>• {a}</div>
               ))}
             </div>
             <div>
               <div style={{ color: "#ef4444", fontSize: "12px", fontWeight: 600, marginBottom: "6px" }}>🚫 금지 사항</div>
-              {forecast.forbiddenActions.map((a, i) => (
+              {forbiddenActions.map((a, i) => (
                 <div key={i} style={{ color: "#94a3b8", fontSize: "13px", marginBottom: "4px" }}>• {a}</div>
               ))}
             </div>
           </div>
 
-          {forecast.activatedConcepts.length > 0 && (
+          {activatedConcepts.length > 0 && (
             <div style={{ marginTop: "12px" }}>
               <div style={{ color: "#7c3aed", fontSize: "11px", fontWeight: 600, marginBottom: "6px" }}>🔗 활성 개념</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                {forecast.activatedConcepts.map((c, i) => (
+                {activatedConcepts.map((c, i) => (
                   <span key={i} style={{
                     fontSize: "11px", color: "#a78bfa",
                     background: "rgba(124,58,237,0.15)",

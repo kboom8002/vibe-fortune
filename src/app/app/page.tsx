@@ -27,41 +27,48 @@ export default function AppHomePage() {
   const [primaryRisk, setPrimaryRisk] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const profileStr = localStorage.getItem("user-birth-profile");
-      if (profileStr) {
-        const parsed = JSON.parse(profileStr);
-        setHasProfile(true);
-        if (parsed.name) setProfileName(parsed.name);
-      }
-
-      const lastReqStr = localStorage.getItem("last-forecast-request");
-      if (lastReqStr) {
-        const parsedReq = JSON.parse(lastReqStr);
-        setHasTodayCheckIn(true);
-        setLastForecastId(parsedReq.id || "latest");
-      }
-
-      const receiptsStr =
-        localStorage.getItem("user-run-receipts") ||
-        localStorage.getItem("run-receipts");
-      if (receiptsStr) {
-        const parsedReceipts = JSON.parse(receiptsStr);
-        if (Array.isArray(parsedReceipts)) {
-          setReceiptCount(parsedReceipts.length);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const profileStr = localStorage.getItem("user-birth-profile");
+        if (profileStr) {
+          const parsed = JSON.parse(profileStr);
+          setHasProfile(true);
+          if (parsed.name) setProfileName(parsed.name);
         }
-      }
 
-      const riskStr = localStorage.getItem("last-risk-vector");
-      if (riskStr) {
-        const parsedRisk = JSON.parse(riskStr);
-        if (parsedRisk.primaryRisk) {
-          setPrimaryRisk(parsedRisk.primaryRisk);
+        const lastReqStr = localStorage.getItem("last-forecast-request");
+        if (lastReqStr) {
+          const parsedReq = JSON.parse(lastReqStr);
+          setHasTodayCheckIn(true);
+          setLastForecastId(parsedReq.id || "latest");
         }
+
+        const receiptsStr =
+          localStorage.getItem("user-run-receipts") ||
+          localStorage.getItem("run-receipts");
+        if (receiptsStr) {
+          const parsedReceipts = JSON.parse(receiptsStr);
+          if (Array.isArray(parsedReceipts)) {
+            setReceiptCount(parsedReceipts.length);
+          }
+        }
+
+        const riskStr = localStorage.getItem("last-risk-vector");
+        if (riskStr) {
+          const parsedRisk = JSON.parse(riskStr);
+          if (parsedRisk.primaryRisk) {
+            setPrimaryRisk(parsedRisk.primaryRisk);
+          }
+        }
+      } catch (e) {
+        console.warn("Failed to load dashboard status from localStorage:", e);
       }
-    } catch (e) {
-      console.warn("Failed to load dashboard status from localStorage:", e);
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const RISK_LABELS: Record<string, string> = {

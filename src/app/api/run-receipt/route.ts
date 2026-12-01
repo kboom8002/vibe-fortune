@@ -41,7 +41,7 @@ export async function POST(request: Request) {
       why_i_chose_it: whyIChoseIt || "N/A",
       what_ai_helped: whatAIHelped || "N/A",
       my_judgment: myJudgment || "N/A",
-      what_i_deferred: whatIDeferred || "N/A",
+      what_i_deferred: whatIDeferred?.trim() || null,
       what_i_learned: whatILearned || "N/A",
       next_action: nextAction || "N/A",
       created_at: createdAt,
@@ -53,6 +53,10 @@ export async function POST(request: Request) {
 
     if (error) {
       console.error("Error saving run receipt to Supabase:", error);
+      return NextResponse.json(
+        { error: "실행 영수증 저장에 실패했습니다.", detail: error.message },
+        { status: 500 }
+      );
     }
 
     const responseData = {
@@ -75,8 +79,8 @@ export async function POST(request: Request) {
     RunReceiptResponseSchema.parse(responseData);
 
     return NextResponse.json(responseData);
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Unhandled error in POST /api/run-receipt:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: (err instanceof Error ? err.message : String(err)) }, { status: 500 });
   }
 }

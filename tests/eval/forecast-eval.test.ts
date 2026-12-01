@@ -133,4 +133,51 @@ describe("PromptOps Registry & Eval Judge Rubric", () => {
     expect(rubric.hallucinatedConceptRate).toBe(0.0);
     expect(rubric.overallPass).toBe(true);
   });
+
+  it("rejects runs with missing required concepts, mismatched policyMode, or hallucinated concept IDs", async () => {
+    const { scoreSingleRun } = await import("./judge");
+    const baseRun = {
+      qbsId: "QBS-NEG-001",
+      runIndex: 0,
+      expectedPolicyMode: "Cleanup",
+      requiredConcepts: ["delay_commit", "boundary"],
+      forbiddenConcepts: ["deterministic_prediction"],
+      requiredActionsMustContain: ["범위"],
+      conceptState: { activeConcepts: ["element.fire.expression"] },
+      actionPolicy: {
+        mode: "Expansion",
+        requiredActions: ["범위 점검하기"],
+      },
+      actualOutput: {
+        id: "00000000-0000-4000-8000-000000000099",
+        userId: "local-user",
+        forecastRequestId: "00000000-0000-4000-8000-000000000098",
+        mode: "daily",
+        outputJson: {
+          oneLineConclusion: "범위 점검하기 안내입니다.",
+          requiredActions: ["범위 점검하기"],
+        },
+        outputMarkdown:
+          "범위 점검하기 안내입니다. 본 분석은 구조적 선행 지표입니다.",
+        safetyFlags: [],
+        createdAt: new Date().toISOString(),
+      },
+    };
+
+    const negConceptAndMode = scoreSingleRun(baseRun);
+    expect(negConceptAndMode.conceptCoverage).toBe(0);
+    expect(negConceptAndMode.riskAlignment).toBe(0);
+    expect(negConceptAndMode.overallPass).toBe(false);
+
+    const hallucinated = scoreSingleRun({
+      ...baseRun,
+      requiredConcepts: ["element.fire.expression"],
+      expectedPolicyMode: "Expansion",
+      conceptState: {
+        activeConcepts: ["element.fire.expression", "fake_nonexistent_concept_xyz"],
+      },
+    });
+    expect(hallucinated.hallucinatedConceptRate).toBe(0.5);
+    expect(hallucinated.overallPass).toBe(false);
+  });
 });

@@ -1,0 +1,11 @@
+vf_existing,v3_aem_affect,transform,note
+"vibe_checkins.{valence,arousal,energy,focus,socialLoad} 0~10",person_states via crosswalk,(x-5)/5 + crosswalk,원값 보존
+vibe_checkins.sleepHours,공변량,-,좌표 아님
+"action_policies.sensory_prescription.{color,light,space,rhythm,ritual}",sensory_prescription_v2.legacyText.*,copy,보존
+action_policies.mode,target_delta(tco-pack v0.3),lookup,L1 design value
+risk_vectors.burnout,risk_vectors.overload,rename (별칭 1 릴리스),ADR F-05
+tco-packs/recovery_health_pack.yaml,recovery_pack.yaml,rename,ADR F-05
+run_receipts + 다음 vibe_checkins,effect_observations,join 24~36h,수치만
+forecast_feedbacks.rating,effect_observations.feedback_rating,copy,
+profiles.rlhf_bias,유지,-,"선호 보정, 좌표 아님"
+birth_profiles / manse_charts,product 전용,no copy to research,ADR F-06

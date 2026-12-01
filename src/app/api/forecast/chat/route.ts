@@ -1,11 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ChatRequestSchema } from '@/schemas/chat.schema';
-import { checkInputSafety, checkOutputSafety } from '@/lib/safety';
+import { checkInputSafety, checkOutputSafety, type SafetyFlag } from '@/lib/safety';
+import { SentenceSafetyBuffer } from '@/lib/safety/stream-buffer';
+import { resolveActiveChatProviderConfig, resolveOpenAITemperature } from '@/lib/llm/provider';
+import { requireAuthenticatedUser } from '@/lib/auth/guard';
 
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireAuthenticatedUser(req, {
+      scope: 'forecast_chat',
+      enforceAnonymousTrialLimit: false,
+    });
+    if (!auth.ok) {
+      return auth.response;
+    }
+
     const body = await req.json();
     const parsed = ChatRequestSchema.safeParse(body);
     if (!parsed.success) {
@@ -17,8 +28,8 @@ export async function POST(req: NextRequest) {
     const { message, history, chartData, personalContext, forecastSummary } = parsed.data;
 
     // Check LLM availability
-    const apiKey = process.env.GOOGLE_API_KEY || process.env.OPENAI_API_KEY;
-    if (!apiKey) {
+    const llmConfig = resolveActiveChatProviderConfig();
+    if (!llmConfig.apiKey || llmConfig.provider === 'mock') {
       return NextResponse.json({ error: 'LLM not available' }, { status: 503 });
     }
 
@@ -93,44 +104,61 @@ ${forecastSummary || '운세 요약 없음'}`;
         };
 
         try {
-          const isGoogle = !!process.env.GOOGLE_API_KEY;
+          const { provider, model, apiKey } = llmConfig;
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           let llm: any;
 
-          if (isGoogle) {
-            // @ts-ignore — optional dependency
+          if (provider === 'google') {
             const { ChatGoogleGenerativeAI } = await import('@langchain/google-genai');
             llm = new ChatGoogleGenerativeAI({
-              apiKey: process.env.GOOGLE_API_KEY!,
-              model: process.env.GOOGLE_MODEL || 'gemini-2.5-flash',
+              apiKey: apiKey!,
+              model,
               temperature: 0.4,
               streaming: true,
             });
           } else {
             const { ChatOpenAI } = await import('@langchain/openai');
+            const temperature = resolveOpenAITemperature(model, 0.4);
             llm = new ChatOpenAI({
-              openAIApiKey: process.env.OPENAI_API_KEY!,
-              modelName: process.env.OPENAI_MODEL || 'gpt-6-luna',
-              temperature: 0.4,
+              openAIApiKey: apiKey!,
+              modelName: model,
+              ...(temperature !== undefined ? { temperature } : {}),
               streaming: true,
             });
           }
 
           const streamResponse = await llm.stream(messages);
+          const safetyBuffer = new SentenceSafetyBuffer();
+          const bufferedFlags: SafetyFlag[] = [];
           let fullText = '';
 
           for await (const chunk of streamResponse) {
             const token = typeof chunk.content === 'string' ? chunk.content : '';
             if (token) {
-              fullText += token;
-              send('token', { token });
+              const { emit, flags } = safetyBuffer.push(token);
+              if (flags.length > 0) bufferedFlags.push(...flags);
+              if (emit) {
+                fullText += emit;
+                send('token', { token: emit });
+              }
             }
           }
 
-          // Post-safety check on output (AGENTS.md §4 & §8 — no deterministic predictions)
+          const flushed = safetyBuffer.flush();
+          if (flushed.flags.length > 0) bufferedFlags.push(...flushed.flags);
+          if (flushed.emit) {
+            fullText += flushed.emit;
+            send('token', { token: flushed.emit });
+          }
+
+          // Final full-text safety check on output (AGENTS.md §4 & §8 — no deterministic predictions)
           const outputSafety = checkOutputSafety(fullText);
           const safeText = outputSafety.sanitizedOutput ?? fullText;
+          const nonBoundaryOutputFlags = [...bufferedFlags, ...outputSafety.flags].filter(
+            (f) => f.type !== 'missing_boundary',
+          );
           const forbiddenOutput = ['반드시 성공', '확실히 이루어', '100% 보장'];
-          let safetyFlag: string | null = !outputSafety.safe ? 'DETERMINISTIC_REWRITE' : null;
+          let safetyFlag: string | null = nonBoundaryOutputFlags.length > 0 ? 'DETERMINISTIC_REWRITE' : null;
           for (const pattern of forbiddenOutput) {
             if (fullText.includes(pattern)) {
               safetyFlag = 'DETERMINISTIC_REWRITE';
@@ -138,10 +166,28 @@ ${forecastSummary || '운세 요약 없음'}`;
             }
           }
 
+          const allSafetyFlags = [...inputSafety.flags, ...nonBoundaryOutputFlags];
+          if (allSafetyFlags.length > 0 && auth.user?.id) {
+            for (const f of allSafetyFlags.slice(0, 5)) {
+              await auth.supabase
+                .from('safety_events')
+                .insert({
+                  user_id: auth.user.id,
+                  forecast_request_id: null,
+                  event_type: f.type,
+                  severity: f.severity || 'medium',
+                  input_excerpt: f.message,
+                  action_taken: f.action || 'logged',
+                  created_at: new Date().toISOString(),
+                })
+                .then(() => {}, () => {});
+            }
+          }
+
           send('done', {
             fullText: safeText,
             safetyFlag,
-            safetyFlags: [...inputSafety.flags, ...outputSafety.flags],
+            safetyFlags: allSafetyFlags,
           });
         } catch (error: unknown) {
           const errorMessage = error instanceof Error ? error.message : 'Chat error';

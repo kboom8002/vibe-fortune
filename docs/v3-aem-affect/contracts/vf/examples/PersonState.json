@@ -1,0 +1,129 @@
+{
+  "userRef": "u:pseudo:9f3a",
+  "vector": {
+    "axisSchemaVersion": "5.0-candidate-1",
+    "domainContext": "person",
+    "conformanceLevel": "L2",
+    "measurementRef": "internal:person_states/estimate",
+    "axes": {
+      "v1": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "v2": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "v3": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "s1": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "s2": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "s3": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "d1": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "d2": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "d3": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "c1": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "c2": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      },
+      "c3": {
+        "mean": 0.1,
+        "sd": 0.3,
+        "n": 1,
+        "source": "fused"
+      }
+    }
+  },
+  "vBar": {
+    "v1": 0.05,
+    "v2": 0.05,
+    "v3": 0.05,
+    "s1": 0.05,
+    "s2": 0.05,
+    "s3": 0.05,
+    "d1": 0.05,
+    "d2": 0.05,
+    "d3": 0.05,
+    "c1": 0.05,
+    "c2": 0.05,
+    "c3": 0.05
+  },
+  "deltaV": {
+    "v1": 0.05,
+    "v2": 0.05,
+    "v3": 0.05,
+    "s1": 0.05,
+    "s2": 0.05,
+    "s3": 0.05,
+    "d1": 0.05,
+    "d2": 0.05,
+    "d3": 0.05,
+    "c1": 0.05,
+    "c2": 0.05,
+    "c3": 0.05
+  },
+  "sigmaDiag": {
+    "v1": 0.3,
+    "v2": 0.3,
+    "v3": 0.3,
+    "s1": 0.3,
+    "s2": 0.3,
+    "s3": 0.3,
+    "d1": 0.3,
+    "d2": 0.3,
+    "d3": 0.3,
+    "c1": 0.3,
+    "c2": 0.3,
+    "c3": 0.3
+  },
+  "crosswalkVersion": "cw-state-5.0-candidate-1@v0",
+  "baselineSource": "vbti_import",
+  "estimatedAt": "2026-12-01T08:00:00+09:00",
+  "exportable": false
+}

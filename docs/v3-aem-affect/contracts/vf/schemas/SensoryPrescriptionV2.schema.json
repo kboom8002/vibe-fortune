@@ -1,0 +1,151 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://answerbiz.kr/ns/contracts/vf/SensoryPrescriptionV2.schema.json",
+  "title": "SensoryPrescriptionV2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actionPolicyRef",
+    "mode",
+    "targetVector",
+    "candidates",
+    "createdAt"
+  ],
+  "properties": {
+    "actionPolicyRef": {
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "Expansion",
+        "Consolidation",
+        "Cleanup",
+        "Recovery"
+      ]
+    },
+    "targetVector": {
+      "$ref": "https://answerbiz.kr/ns/contracts/common/VibeVector.schema.json"
+    },
+    "candidates": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stimulusRef",
+          "modality",
+          "conformanceLevel",
+          "n",
+          "explanation"
+        ],
+        "properties": {
+          "stimulusRef": {
+            "type": "string"
+          },
+          "modality": {
+            "enum": [
+              "audio",
+              "scent",
+              "taste",
+              "space",
+              "venue-seat",
+              "light",
+              "image",
+              "product"
+            ]
+          },
+          "conformanceLevel": {
+            "enum": [
+              "L2",
+              "L3"
+            ]
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 10
+          },
+          "energy": {
+            "type": "number",
+            "minimum": 0
+          },
+          "explanation": {
+            "type": "object",
+            "required": [
+              "axes",
+              "text"
+            ],
+            "properties": {
+              "axes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "axisKey",
+                    "mean",
+                    "sd"
+                  ],
+                  "properties": {
+                    "axisKey": {
+                      "type": "string"
+                    },
+                    "mean": {
+                      "type": "number"
+                    },
+                    "sd": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          }
+        }
+      }
+    },
+    "legacyText": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "light": {
+          "type": "string"
+        },
+        "space": {
+          "type": "string"
+        },
+        "rhythm": {
+          "type": "string"
+        },
+        "ritual": {
+          "type": "string"
+        }
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "allOf": [
+    {
+      "properties": {
+        "targetVector": {
+          "properties": {
+            "conformanceLevel": {
+              "const": "L1"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

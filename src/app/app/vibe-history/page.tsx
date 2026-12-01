@@ -30,30 +30,37 @@ const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
 
 export default function VibeHistoryPage() {
   const [history, setHistory] = useState<VibeEntry[]>([]);
+  const [nowMs, setNowMs] = useState<number>(0);
   const [range, setRange] = useState<RangeKey>("7");
   const [hoveredPoint, setHoveredPoint] = useState<{ axis: AxisKey; idx: number; x: number; y: number } | null>(null);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("vibe-history");
-      if (stored) {
-        const parsed: VibeEntry[] = JSON.parse(stored);
-        setHistory(parsed.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()));
-      }
-    } catch {}
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setNowMs(Date.now());
+      try {
+        const stored = localStorage.getItem("vibe-history");
+        if (stored) {
+          const parsed: VibeEntry[] = JSON.parse(stored);
+          setHistory(parsed.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()));
+        }
+      } catch {}
+    });
+    return () => { cancelled = true; };
   }, []);
 
   const filteredHistory = useMemo(() => {
-    const now = Date.now();
+    if (!nowMs) return history;
     const days = parseInt(range);
-    const cutoff = now - days * 86_400_000;
+    const cutoff = nowMs - days * 86_400_000;
     return history.filter((e) => new Date(e.date).getTime() >= cutoff);
-  }, [history, range]);
+  }, [history, range, nowMs]);
 
   // Stats
   const stats = useMemo(() => {
     if (filteredHistory.length === 0) return null;
-    const result: Record<AxisKey, { avg: number; min: number; max: number }> = {} as any;
+    const result = {} as Record<AxisKey, { avg: number; min: number; max: number }>;
     for (const key of AXIS_KEYS) {
       const vals = filteredHistory.map((e) => e[key]);
       result[key] = {

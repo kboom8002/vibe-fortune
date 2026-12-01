@@ -23,13 +23,7 @@ const ELEMENT_COLORS: Record<string, string> = {
 };
 
 export default function FortuneLoadingScreen({ stage = 'chart', dayMasterElement }: FortuneLoadingScreenProps) {
-  const [currentStageIdx, setCurrentStageIdx] = useState(0);
   const [dots, setDots] = useState('');
-
-  useEffect(() => {
-    const idx = STAGES.findIndex(s => s.key === stage);
-    if (idx >= 0) setCurrentStageIdx(idx);
-  }, [stage]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -38,7 +32,8 @@ export default function FortuneLoadingScreen({ stage = 'chart', dayMasterElement
     return () => clearInterval(interval);
   }, []);
 
-  const currentStage = STAGES[currentStageIdx];
+  const resolvedStageIdx = STAGES.findIndex(s => s.key === stage);
+  const currentStage = STAGES[resolvedStageIdx >= 0 ? resolvedStageIdx : 0];
   const gradientClass = dayMasterElement ? (ELEMENT_COLORS[dayMasterElement.toLowerCase()] || 'from-indigo-600 to-purple-400') : 'from-indigo-600 to-purple-400';
 
   return (
@@ -69,7 +64,7 @@ export default function FortuneLoadingScreen({ stage = 'chart', dayMasterElement
         </div>
         <div className="flex justify-between text-[10px] text-zinc-600">
           {STAGES.map((s, i) => (
-            <span key={i} className={i <= currentStageIdx ? 'text-zinc-400' : ''}>
+            <span key={i} className={i <= (resolvedStageIdx >= 0 ? resolvedStageIdx : 0) ? 'text-zinc-400' : ''}>
               {s.emoji}
             </span>
           ))}

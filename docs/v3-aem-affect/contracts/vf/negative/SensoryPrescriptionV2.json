@@ -1,0 +1,111 @@
+{
+  "actionPolicyRef": "ap:2026-12-01:u9f3a",
+  "mode": "Recovery",
+  "targetVector": {
+    "axisSchemaVersion": "5.0-candidate-1",
+    "domainContext": "person",
+    "conformanceLevel": "L1",
+    "axes": {
+      "v1": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "v2": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "v3": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "s1": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "s2": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "s3": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "d1": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "d2": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "d3": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "c1": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "c2": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      },
+      "c3": {
+        "mean": 0.0,
+        "sd": 1.0,
+        "n": 1,
+        "source": "design_value"
+      }
+    }
+  },
+  "candidates": [
+    {
+      "stimulusRef": "reg:audio/ambient-0412",
+      "modality": "audio",
+      "conformanceLevel": "L1",
+      "n": 38,
+      "energy": 0.42,
+      "explanation": {
+        "axes": [
+          {
+            "axisKey": "v2",
+            "mean": -0.41,
+            "sd": 0.2
+          },
+          {
+            "axisKey": "d2",
+            "mean": 0.58,
+            "sd": 0.22
+          }
+        ],
+        "text": "이 음악은 평가자 38명에게 낮은 각성·높은 회복으로 들렸습니다."
+      }
+    }
+  ],
+  "legacyText": {
+    "ritual": "저녁 10분 정리"
+  },
+  "createdAt": "2026-12-01T08:00:05+09:00"
+}

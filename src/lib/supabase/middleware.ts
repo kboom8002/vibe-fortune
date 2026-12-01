@@ -3,16 +3,12 @@ import { NextResponse, type NextRequest } from "next/server";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
-
-  const allCookies = request.cookies.getAll();
-  const hasAuthCookie = allCookies.some(
-    (c) => c.name.includes("auth-token") || c.name.startsWith("sb-")
-  );
+  let verifiedUser: { id: string; is_anonymous?: boolean } | null = null;
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (supabaseUrl && supabaseAnonKey && hasAuthCookie) {
+  if (supabaseUrl && supabaseAnonKey) {
     try {
       const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
         cookies: {
@@ -31,20 +27,30 @@ export async function updateSession(request: NextRequest) {
         },
       });
 
-      await supabase.auth.getUser();
+      const { data, error } = await supabase.auth.getUser();
+      if (!error && data?.user) {
+        verifiedUser = data.user;
+      }
     } catch {
-      // Allow local/offline dev fallback without crashing middleware
+      // Fail-closed: leave verifiedUser = null
+      verifiedUser = null;
     }
   }
 
-  // Check if the request is for /app routes
-  if (request.nextUrl.pathname.startsWith("/app")) {
-    // If no auth cookie at all, redirect to sign-in
-    if (!hasAuthCookie) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/auth/sign-in";
-      return NextResponse.redirect(url);
+  // Require a verified Supabase user (regular or anonymous trial) on all /app/* routes
+  if (request.nextUrl.pathname.startsWith("/app") && !verifiedUser) {
+    const url = request.nextUrl.clone();
+    const targetPath = request.nextUrl.pathname + request.nextUrl.search;
+    url.pathname = "/auth/sign-in";
+    url.search = "";
+    url.searchParams.set("next", targetPath);
+
+    const redirectResponse = NextResponse.redirect(url);
+    // Clear any legacy spoofed guest cookie if present
+    if (request.cookies.has("sb-guest-auth-token")) {
+      redirectResponse.cookies.set("sb-guest-auth-token", "", { path: "/", maxAge: 0 });
     }
+    return redirectResponse;
   }
 
   return supabaseResponse;

@@ -76,7 +76,18 @@ const POLICY_MODE_NORMALIZATION: Record<string, "Expansion" | "Consolidation" | 
   DelayCommit: "Recovery",
 };
 
-function normalizeOperatorRule(r: any): OperatorRule {
+function normalizeOperatorRule(raw: Record<string, unknown>): OperatorRule {
+  const r = raw as {
+    operator_id?: string;
+    id?: string;
+    name?: string;
+    operator?: string;
+    priority?: number;
+    enabled?: boolean;
+    trigger?: OperatorRule["trigger"];
+    output_policy?: Partial<OperatorRule["output_policy"]> & { warmth_vs_competence?: string; required_actions?: string[]; forbidden_actions?: string[]; deferred_actions?: string[]; boundary_notes?: string[] };
+    output?: NonNullable<OperatorRule["output"]> & { warmthVsCompetence?: string; requiredActions?: string[]; forbiddenActions?: string[]; deferredActions?: string[]; boundaryNotes?: string[] };
+  };
   const operatorId = r.operator_id || r.id || "op.unknown";
   const name = r.name || r.operator || operatorId;
   const priority = r.priority ?? 50;
@@ -87,12 +98,13 @@ function normalizeOperatorRule(r: any): OperatorRule {
 
   const rawMode = rawOutputPolicy.mode || rawOutput.policy_mode || "Consolidation";
   const mode = POLICY_MODE_NORMALIZATION[rawMode] || "Consolidation";
-  const warmthVsCompetence =
+  const warmthVsCompetence = (
     rawOutputPolicy.warmthVsCompetence ||
     rawOutputPolicy.warmth_vs_competence ||
     rawOutput.warmthVsCompetence ||
     rawOutput.warmth_vs_competence ||
-    "Balanced";
+    "Balanced"
+  ) as "Warmth" | "Competence" | "Balanced";
   const requiredActions =
     rawOutputPolicy.requiredActions ||
     rawOutputPolicy.required_actions ||
@@ -169,7 +181,7 @@ export class TcoPackLoader {
         if (file.endsWith("_pack.yaml") || file.endsWith("_concepts.yaml")) {
           const filepath = path.join(this.packsDir, file);
           const filecontent = fs.readFileSync(filepath, "utf8");
-          const data = yaml.load(filecontent) as any;
+          const data = yaml.load(filecontent) as { concepts?: Concept[]; rules?: Record<string, unknown>[]; operators?: Record<string, unknown>[] } | null;
           if (data && Array.isArray(data.concepts)) {
             concepts.push(...data.concepts);
           }
@@ -182,13 +194,13 @@ export class TcoPackLoader {
   }
 
   loadOperatorRules(): OperatorRule[] {
-    const rawRules: any[] = [];
+    const rawRules: Record<string, unknown>[] = [];
     try {
       // First, load from operator_rules.yaml
       const filepath = path.join(this.packsDir, "operator_rules.yaml");
       if (fs.existsSync(filepath)) {
         const filecontent = fs.readFileSync(filepath, "utf8");
-        const data = yaml.load(filecontent) as any;
+        const data = yaml.load(filecontent) as { concepts?: Concept[]; rules?: Record<string, unknown>[]; operators?: Record<string, unknown>[] } | null;
         if (data && Array.isArray(data.rules)) {
           rawRules.push(...data.rules);
         } else if (data && Array.isArray(data.operators)) {
@@ -202,7 +214,7 @@ export class TcoPackLoader {
         if (file.endsWith("_pack.yaml")) {
           const packpath = path.join(this.packsDir, file);
           const filecontent = fs.readFileSync(packpath, "utf8");
-          const data = yaml.load(filecontent) as any;
+          const data = yaml.load(filecontent) as { concepts?: Concept[]; rules?: Record<string, unknown>[]; operators?: Record<string, unknown>[] } | null;
           if (data && Array.isArray(data.operators)) {
             rawRules.push(...data.operators);
           }

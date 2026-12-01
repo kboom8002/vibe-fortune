@@ -1,0 +1,6 @@
+object,policy,rule,test
+person_states,own_only_no_export,"본인만, export 뷰 없음, API 직렬화 0",T-F2
+prescriptions/_events/effect_observations,own_only,본인만,RLS
+research.*,research_rw_only,product_ro·anon·authenticated 차단,T-F7
+derived.effect_releases,k20_noid,"n_users>=20, 식별자 키 트리거",T-F6
+research.*,no_birth_columns,출생·차트 열 0,T-F6b

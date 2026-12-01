@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://answerbiz.kr/ns/contracts/vf/PersonState.schema.json",
+  "title": "PersonState",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "userRef",
+    "vector",
+    "vBar",
+    "deltaV",
+    "sigmaDiag",
+    "crosswalkVersion",
+    "estimatedAt",
+    "exportable"
+  ],
+  "properties": {
+    "userRef": {
+      "type": "string"
+    },
+    "vector": {
+      "$ref": "https://answerbiz.kr/ns/contracts/common/VibeVector.schema.json"
+    },
+    "vBar": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1
+      }
+    },
+    "deltaV": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1
+      }
+    },
+    "sigmaDiag": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    },
+    "crosswalkVersion": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "baselineSource": {
+      "enum": [
+        "vbti_import",
+        "population",
+        "none"
+      ]
+    },
+    "estimatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "exportable": {
+      "const": false
+    }
+  },
+  "allOf": [
+    {
+      "properties": {
+        "vector": {
+          "properties": {
+            "domainContext": {
+              "const": "person"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

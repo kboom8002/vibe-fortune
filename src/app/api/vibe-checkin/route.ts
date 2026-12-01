@@ -64,8 +64,8 @@ export async function POST(request: Request) {
     VibeCheckinResponseSchema.parse(responseData);
 
     return NextResponse.json(responseData);
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Unhandled error in POST /api/vibe-checkin:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: (err instanceof Error ? err.message : String(err)) }, { status: 500 });
   }
 }

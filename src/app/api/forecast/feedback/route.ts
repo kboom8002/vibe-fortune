@@ -1,9 +1,18 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { requireAuthenticatedUser } from "@/lib/auth/guard";
 import { ForecastFeedbackRequestSchema, ForecastFeedbackResponseSchema } from "@/schemas/api-contracts.schema";
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireAuthenticatedUser(request, {
+      scope: "mutation",
+      enforceAnonymousTrialLimit: false,
+    });
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const { user, supabase } = auth;
+
     const body = await request.json();
     const parsed = ForecastFeedbackRequestSchema.safeParse(body);
     if (!parsed.success) {
@@ -11,10 +20,6 @@ export async function POST(request: Request) {
     }
 
     const { forecastOutputId, rating, feedbackTags, comment } = parsed.data;
-
-    // Check auth
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
 
     // Default RLHF Bias values
     let intensity_offset = 0;
@@ -46,11 +51,11 @@ export async function POST(request: Request) {
         .maybeSingle();
 
       if (prof && !selectError && prof.rlhf_bias) {
-        const currentBias = prof.rlhf_bias as any;
-        intensity_offset = typeof currentBias.intensity_offset === "number" ? currentBias.intensity_offset : 0;
-        risk_sensitivity = typeof currentBias.risk_sensitivity === "number" ? currentBias.risk_sensitivity : 1.0;
-        tone_preference = currentBias.tone_preference || null;
-        action_count_limit = currentBias.action_count_limit || null;
+        const currentBias = prof.rlhf_bias as { intensity_offset?: number; risk_sensitivity?: number; action_count_limit?: number; tone_preference?: string } | null;
+        intensity_offset = typeof currentBias?.intensity_offset === "number" ? currentBias?.intensity_offset : 0;
+        risk_sensitivity = typeof currentBias?.risk_sensitivity === "number" ? currentBias?.risk_sensitivity : 1.0;
+        tone_preference = currentBias?.tone_preference || null;
+        action_count_limit = currentBias?.action_count_limit || null;
       }
     }
 
@@ -99,11 +104,14 @@ export async function POST(request: Request) {
     if (user) {
       const { error: updateError } = await supabase
         .from("profiles")
-        .update({
-          rlhf_bias: updatedRlhfBias,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("user_id", user.id);
+        .upsert(
+          {
+            user_id: user.id,
+            rlhf_bias: updatedRlhfBias,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" }
+        );
 
       if (updateError) {
         console.error("[Feedback API] Error updating rlhf_bias:", updateError);
@@ -119,8 +127,8 @@ export async function POST(request: Request) {
     ForecastFeedbackResponseSchema.parse(response);
 
     return NextResponse.json(response);
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("[Feedback API] Unhandled error:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: (err instanceof Error ? err.message : String(err)) }, { status: 500 });
   }
 }

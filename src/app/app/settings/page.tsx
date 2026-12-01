@@ -1,16 +1,23 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
-import { Shield, Download, Trash2, User, Lock, Database, Save, CheckCircle, Briefcase, Globe } from "lucide-react";
+import { Shield, Download, Trash2, User, Lock, Database, Save, CheckCircle, Briefcase, Globe, Sparkles } from "lucide-react";
 import { setLocale, getLocale, Locale } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
+import { normalizePersonalContext } from "@/schemas/personal-context.schema";
+import { createClient } from "@/lib/supabase/client";
 
 export default function SettingsPage() {
-  const [profile, setProfile] = useState<any>(null);
-  const [personalCtx, setPersonalCtx] = useState<any>({});
+  const [profile, setProfile] = useState<{ name?: string; birthDate?: string } | null>(null);
+  const [personalCtx, setPersonalCtx] = useState<Record<string, string | undefined>>({});
   const [saved, setSaved] = useState(false);
   const [locale, setLocaleState] = useState<Locale>('ko');
+  const [isAnonymous, setIsAnonymous] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -18,6 +25,11 @@ export default function SettingsPage() {
         const res = await fetch("/api/profile");
         if (res.ok) {
           const data = await res.json();
+          if (data.profile?.personal_context && Object.keys(data.profile.personal_context).length > 0) {
+            const serverCtx = normalizePersonalContext(data.profile.personal_context);
+            setPersonalCtx(serverCtx);
+            localStorage.setItem("personal-context", JSON.stringify(serverCtx));
+          }
           if (data.birthProfile) {
             setProfile({
               name: data.birthProfile.name,
@@ -42,46 +54,106 @@ export default function SettingsPage() {
     };
     fetchProfile();
 
-    // Load personal context
-    const storedCtx = localStorage.getItem("personal-context");
-    if (storedCtx) {
-      try { setPersonalCtx(JSON.parse(storedCtx)); } catch {}
-    }
+    // Load personal context & locale asynchronously to avoid synchronous setState in effect
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      const storedCtx = localStorage.getItem("personal-context");
+      if (storedCtx) {
+        try {
+          const normalized = normalizePersonalContext(JSON.parse(storedCtx));
+          setPersonalCtx(normalized);
+          localStorage.setItem("personal-context", JSON.stringify(normalized));
+        } catch {}
+      }
 
-    // Load locale
-    setLocaleState(getLocale());
+      setLocaleState(getLocale());
+    });
+
+    // Check anonymous trial state
+    if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+      (async () => {
+        try {
+          const supabase = createClient();
+          const res = await supabase.auth.getUser();
+          if (!cancelled) {
+            setIsAnonymous(Boolean((res?.data?.user as { is_anonymous?: boolean } | null)?.is_anonymous));
+          }
+        } catch {}
+      })();
+    }
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handleExport = () => {
-    const data: Record<string, string | null> = {};
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key) data[key] = localStorage.getItem(key);
+  const handleExport = async () => {
+    setExporting(true);
+    setActionError("");
+    try {
+      const res = await fetch("/api/account/export");
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || "서버 데이터 백업에 실패했습니다.");
+      }
+      const serverData = await res.json();
+      const blob = new Blob([JSON.stringify(serverData, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `tco_vibe_fortune_coach_data_${new Date().toISOString().split("T")[0]}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "데이터 백업 중 오류가 발생했습니다.");
+    } finally {
+      setExporting(false);
     }
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `tco_vibe_fortune_coach_data_${new Date().toISOString().split("T")[0]}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
-  const handleDeleteAll = () => {
-    if (confirm("정말로 모든 데이터를 영구 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.")) {
+  const handleDeleteAll = async () => {
+    if (!confirm("정말로 계정과 서버 및 기기의 모든 데이터를 영구 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.")) {
+      return;
+    }
+    setDeleting(true);
+    setActionError("");
+    try {
+      const res = await fetch("/api/account", { method: "DELETE" });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || "서버 계정 및 데이터 삭제에 실패했습니다.");
+      }
       localStorage.clear();
       window.location.href = "/";
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "계정 영구 삭제 처리에 실패했습니다.");
+      setDeleting(false);
     }
   };
 
-  const handleSavePersonalCtx = () => {
-    localStorage.setItem("personal-context", JSON.stringify(personalCtx));
+  const handleSavePersonalCtx = async () => {
+    const normalized = normalizePersonalContext(personalCtx);
+    setPersonalCtx(normalized);
+    localStorage.setItem("personal-context", JSON.stringify(normalized));
+    setActionError("");
+    try {
+      const res = await fetch("/api/profile/personal-context", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(normalized),
+      });
+      if (!res.ok) {
+        setActionError("개인 맥락이 이 기기에는 저장되었으나 서버 동기화에는 실패했습니다.");
+      }
+    } catch {
+      setActionError("개인 맥락이 이 기기에는 저장되었으나 서버 동기화에 실패했습니다.");
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
   };
 
   const updateCtx = (key: string, value: string) => {
-    setPersonalCtx((prev: any) => ({ ...prev, [key]: value || undefined }));
+    setPersonalCtx((prev) => ({ ...prev, [key]: value || undefined }));
   };
 
   const handleLocaleChange = (newLocale: Locale) => {
@@ -117,6 +189,26 @@ export default function SettingsPage() {
         </div>
 
         <div className="space-y-6">
+          {isAnonymous && (
+            <div className="p-6 rounded-3xl bg-gradient-to-r from-indigo-950/60 to-purple-950/50 border border-indigo-500/40 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300 uppercase tracking-wider">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  1회 무료 체험 계정 활성
+                </div>
+                <p className="text-sm text-zinc-200 font-medium">
+                  정식 계정으로 전환하면 현재 체험 중인 사주·바이브·운세 기록이 그대로 승계됩니다.
+                </p>
+              </div>
+              <Link
+                href="/auth/sign-up?upgrade=1"
+                className="shrink-0 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold text-center transition-colors"
+              >
+                정식 계정으로 전환하기
+              </Link>
+            </div>
+          )}
+
           {/* Privacy Notice */}
           <div className="p-8 rounded-3xl bg-zinc-900/30 border border-zinc-800/80 backdrop-blur-md space-y-6">
             <h2 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider flex items-center gap-2">
@@ -126,7 +218,7 @@ export default function SettingsPage() {
             <div className="space-y-4 text-sm text-zinc-400 leading-relaxed">
               <div className="flex items-start gap-3">
                 <Lock className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
-                <p>모든 데이터는 사용자의 기기에만 저장됩니다. 서버 전송은 분석 처리에만 사용되며, 처리 후 즉시 폐기됩니다.</p>
+                <p>출생 정보, 바이브 체크인, 운세 기록은 암호화된 Supabase 데이터베이스에 안전하게 저장되며, 본인 계정으로만 접근할 수 있습니다.</p>
               </div>
               <div className="flex items-start gap-3">
                 <User className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -134,7 +226,7 @@ export default function SettingsPage() {
               </div>
               <div className="flex items-start gap-3">
                 <Database className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <p>언제든 전체 데이터 백업(JSON 다운로드) 및 영구 삭제가 가능합니다.</p>
+                <p>언제든 전체 데이터 백업(JSON 다운로드) 및 서버 데이터·계정 영구 삭제가 가능합니다.</p>
               </div>
             </div>
           </div>
@@ -174,7 +266,7 @@ export default function SettingsPage() {
               )}
             </div>
             <p className="text-xs text-zinc-500 leading-relaxed">
-              입력한 정보는 기기에만 저장되며, AI 포캐스트를 개인 상황에 맞게 정밀화하는 데만 사용됩니다.
+              입력한 개인 맥락 정보는 계정 설정에 안전하게 보관되며, AI 운세 코칭을 개인 상황에 맞게 정밀화하는 용도로만 사용됩니다.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -189,13 +281,15 @@ export default function SettingsPage() {
                 <label className={labelClass}>경력 단계</label>
                 <select className={selectClass} value={personalCtx.careerStage || ""} onChange={e => updateCtx("careerStage", e.target.value)}>
                   <option value="">선택 안 함</option>
-                  <option value="entry">초기 커리어</option>
-                  <option value="growth">성장기</option>
+                  <option value="student">학생·수련기</option>
+                  <option value="early">초기 커리어</option>
+                  <option value="mid">성장기·중견</option>
                   <option value="senior">시니어</option>
-                  <option value="executive">임원</option>
+                  <option value="executive">임원·리더</option>
                   <option value="freelance">프리랜서</option>
                   <option value="founder">창업자</option>
                   <option value="transition">전환기</option>
+                  <option value="retired">은퇴·안식기</option>
                 </select>
               </div>
               <div>
@@ -263,23 +357,32 @@ export default function SettingsPage() {
               Language / 언어
             </h2>
             <p className="text-xs text-zinc-500 leading-relaxed">
-              UI 언어를 선택합니다. 사주 원문(한자)은 모든 언어에서 유지됩니다.
+              현재 한국어를 기본 지원합니다. 다국어(English · 日本語 · 中文) 번역 번들은 순차 오픈 예정입니다.
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {LOCALE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  onClick={() => handleLocaleChange(opt.value)}
-                  className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
-                    locale === opt.value
-                      ? 'bg-indigo-600/80 text-white border border-indigo-500 shadow-lg shadow-indigo-500/20'
-                      : 'bg-zinc-900/60 text-zinc-400 border border-zinc-700/60 hover:border-indigo-500/40 hover:text-zinc-200'
-                  }`}
-                >
-                  <span className="text-lg">{opt.flag}</span>
-                  <span>{opt.label}</span>
-                </button>
-              ))}
+              {LOCALE_OPTIONS.map((opt) => {
+                const isSupported = opt.value === "ko";
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={!isSupported}
+                    onClick={() => isSupported && handleLocaleChange(opt.value)}
+                    className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
+                      !isSupported
+                        ? "bg-zinc-900/30 text-zinc-600 border border-zinc-800/60 cursor-not-allowed opacity-60"
+                        : locale === opt.value
+                          ? "bg-indigo-600/80 text-white border border-indigo-500 shadow-lg shadow-indigo-500/20"
+                          : "bg-zinc-900/60 text-zinc-400 border border-zinc-700/60 hover:border-indigo-500/40 hover:text-zinc-200"
+                    }`}
+                  >
+                    <span className="text-lg">{opt.flag}</span>
+                    <span>
+                      {isSupported ? `${opt.label} (기본)` : `${opt.label} · 준비 중`}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -290,15 +393,20 @@ export default function SettingsPage() {
               데이터 관리
             </h2>
             <div className="space-y-3">
-              <Button onClick={handleExport} variant="outline"
+              {actionError && (
+                <div role="alert" className="p-3 rounded-xl bg-red-950/40 border border-red-900/50 text-xs text-red-300">
+                  {actionError}
+                </div>
+              )}
+              <Button onClick={handleExport} disabled={exporting || deleting} variant="outline"
                 className="w-full justify-start gap-2 border-zinc-800 hover:border-indigo-500/30 text-zinc-300">
                 <Download className="w-4 h-4 text-indigo-400" />
-                개인정보 데이터 백업 (JSON 다운로드)
+                {exporting ? "서버 데이터 내보내는 중..." : "개인정보 데이터 백업 (JSON 다운로드)"}
               </Button>
-              <Button onClick={handleDeleteAll} variant="destructive"
+              <Button onClick={handleDeleteAll} disabled={exporting || deleting} variant="destructive"
                 className="w-full justify-start gap-2">
                 <Trash2 className="w-4 h-4" />
-                모든 내역 영구 파기 및 탈퇴
+                {deleting ? "계정 및 서버 데이터 삭제 중..." : "모든 내역 영구 파기 및 탈퇴"}
               </Button>
             </div>
           </div>

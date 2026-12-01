@@ -107,11 +107,15 @@ export function FortuneChatPanel({
         const contentType = response.headers.get('Content-Type') || '';
         if (contentType.includes('application/json')) {
           const json = await response.json();
-          if (json.safetyFlag === 'CRISIS_REDIRECT') {
-            setSafetyWarning(json.reply);
+          if (json.safetyFlag === 'CRISIS_REDIRECT' || json.safetyFlag === 'SAFETY_BLOCKED') {
+            setSafetyWarning(json.reply || '안전 경계 정책에 의해 요청이 제한되었습니다.');
             setMessages((prev) => [
               ...prev,
-              { role: 'assistant', content: json.reply, timestamp: new Date().toISOString() },
+              {
+                role: 'assistant',
+                content: json.reply || '안전 경계 정책에 의해 요청이 제한되었습니다.',
+                timestamp: new Date().toISOString(),
+              },
             ]);
             setIsStreaming(false);
             return;
@@ -159,6 +163,9 @@ export function FortuneChatPanel({
                   fullText += data.token;
                   setStreamingText(fullText);
                 } else if (eventName === 'done') {
+                  if (typeof data.fullText === 'string' && data.fullText.length > 0) {
+                    fullText = data.fullText;
+                  }
                   if (data.safetyFlag) {
                     setSafetyWarning(
                       '⚠️ 일부 표현이 결정론적 경계를 초과했을 수 있습니다. 참고 목적으로만 활용해주세요.',

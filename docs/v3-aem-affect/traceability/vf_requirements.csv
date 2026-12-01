@@ -1,0 +1,27 @@
+req_id,workpack,priority,requirement,acceptance,evidence,status
+FV-001,FWP00,P0,체크인 axisSchemaVersion·formVersion,Zod·DB 누락 거부,T-F1,planned
+FV-002,FWP00,P0,VibeVector(person) 계약,예시 통과·거부 예시 실패,validate_vf.py,planned
+FV-003,FWP00,P0,사람 좌표 비노출,응답 스냅샷 0건,T-F2,planned
+FV-050,FWP00,P0,어휘 변경·린터,노출 문구 금지어 0,T-F7,planned
+FV-060,FWP00,P0,격리 초안·semgrep,제품 코드 research 참조 0,T-F7,planned
+FV-004,FWP00,P1,WP00 §3 실측,6항목 기록,덤프,planned
+FV-010,FWP01,P0,칼만 [V̄;δV],수렴·V̄ 안정 단위 테스트,T-F9,planned
+FV-011,FWP01,P0,person_states RLS,"본인만, export 뷰 없음",RLS 테스트,planned
+FV-012,FWP01,P0,기준선 수입(동의 토큰),"범위 외 토큰 거부, 철회 24h 재초기화",동의 테스트,planned
+FV-013,FWP01,P1,오늘/평소 UI,"불확실성 띠, 진단 어휘 0",화면 기록,planned
+FV-014,FWP01,P1,H-F3 리포트,예측 오차 비교,evals,planned
+FV-020,FWP02,P0,target_delta 선언·해석기,mode별 Δ 적용,단위,planned
+FV-021,FWP02,P0,PrescriptionNode 결정론,LLM 호출 0,T-F11,planned
+FV-022,FWP02,P0,L2만 후보,L1·llm 0,T-F3,planned
+FV-023,FWP02,P0,확인 게이트,decline·무응답 불변,T-F4,planned
+FV-024,FWP02,P1,하드 제약,밤 고각성 제외 등,T-F10,planned
+FV-025,FWP02,P1,H-F2 PAP 초안,D07 양식,문서,planned
+FV-030,FWP03,P0,effect_observations 자동 생성,다음 체크인 24~36h 창,단위,planned
+FV-031,FWP03,P0,B_u 베이지안·집단 사전,n<5 사전 우세,T-F12,planned
+FV-032,FWP03,P0,effect_releases k≥20,식별자 0,T-F6,planned
+FV-033,FWP03,P1,톰슨 순서·탐색 상한,≤1/3,T-F13,planned
+FV-034,FWP03,P1,내 효과 상위 3 UI,인과 아님 문구,화면,planned
+FV-040,FWP04,P0,주 단위 블록 무작위 할당,균형 테스트,T-F5,planned
+FV-041,FWP04,P0,ContextTensor 마스킹 경로,미반영 주 chart 특성 0,단위,planned
+FV-042,FWP04,P0,고지 블라인드 UI·동의,문구 노출·철회,화면·동의,planned
+FV-043,FWP04,P1,분석 스크립트·리포트,ΔAIC·ΔR² 재현,evals,planned

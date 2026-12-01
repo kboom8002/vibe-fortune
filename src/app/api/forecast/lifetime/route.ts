@@ -4,6 +4,8 @@ import { calculateChart, calculateMajorLuck, calculateAnnualLuck } from "@/lib/m
 import type { ChartResult } from "@/lib/manse/types";
 import { loadPrompt, getPromptVersions } from "@/lib/prompt-registry";
 import { checkInputSafety, checkOutputSafety } from "@/lib/safety";
+import { resolveActiveChatProviderConfig, resolveOpenAITemperature } from "@/lib/llm/provider";
+import { requireAuthenticatedUser } from "@/lib/auth/guard";
 
 // ---------------------------------------------------------------------------
 // Element type & mappings (deterministic — no LLM)
@@ -79,7 +81,7 @@ function getInteraction(source: ElementKey, target: ElementKey): string {
 // Narrative generators (deterministic — no LLM)
 // ---------------------------------------------------------------------------
 
-function generateLifetimeNarrative(chart: ChartResult, profile: any): string {
+function generateLifetimeNarrative(chart: ChartResult, profile: { name?: string }): string {
   const dm = chart.dayMaster;
   const stem = dm.stem;
   const element = dm.element as ElementKey;
@@ -110,7 +112,7 @@ function generateLifetimeNarrative(chart: ChartResult, profile: any): string {
 function generateCurrentDecadeSummary(
   currentMajorLuck: { stem: string; branch: string; ganzhi: string; startAge: number } | null,
   chart: ChartResult,
-  profile: any,
+  profile: { name?: string; gender?: string },
 ): string {
   if (!currentMajorLuck) {
     return "현재 대운 정보를 계산할 수 없습니다. 출생 시간이 정확한지 확인해 주세요. 대운은 약 10년 단위로 바뀌며 인생의 큰 흐름을 결정짓는 중요한 요소입니다.";
@@ -253,15 +255,21 @@ function generatePersonalizedStrategy(personalContext: string, chart: ChartResul
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    const userId = user ? user.id : "local-user";
+    const auth = await requireAuthenticatedUser(request, {
+      scope: "forecast_lifetime",
+      enforceAnonymousTrialLimit: true,
+    });
+    if (!auth.ok) {
+      return auth.response;
+    }
+    const { user, supabase } = auth;
+    const userId = user.id;
 
     const body = await request.json();
 
     // Accept both { birthProfile: {...} } and { birthProfileId: "..." } formats
     // The page sends the full profile object from localStorage
-    let birthProfile = body.birthProfile;
+    const birthProfile = body.birthProfile;
     if (!birthProfile && body.birthProfileId) {
       // Legacy format: try to look up from supabase if possible
       // For local-user, this won't work, so we return an error
@@ -388,7 +396,7 @@ export async function POST(request: Request) {
     const strategicAdvice = strategicAdviceMap[dmElement];
 
     // Build the narrative response structure (deterministic baseline)
-    const lifetimeFortune: Record<string, any> = {
+    const lifetimeFortune: Record<string, unknown> = {
       lifetimeNarrative: generateLifetimeNarrative(chartResult, birthProfile),
       currentDecadeSummary: generateCurrentDecadeSummary(currentMajorLuck, chartResult, birthProfile),
       currentYearSummary: generateCurrentYearSummary(annualLuck, chartResult),
@@ -410,8 +418,8 @@ export async function POST(request: Request) {
     const safetyFlags = [...inputSafety.flags];
 
     // --- LLM Enhancement (optional, enriches deterministic baseline) ---
-    const apiKey = process.env.GOOGLE_API_KEY || process.env.OPENAI_API_KEY;
-    if (apiKey) {
+    const llmConfig = resolveActiveChatProviderConfig();
+    if (llmConfig.apiKey && llmConfig.provider !== "mock") {
       try {
         const lifetimePromptVersion = loadPrompt('lifetime_fortune_writer');
         const lifetimePrompt = lifetimePromptVersion.content;
@@ -422,8 +430,7 @@ export async function POST(request: Request) {
 
           const contextData = {
             dayMaster: chartResult.dayMaster,
-            fourPillars: (chartResult as any).fourPillars,
-            elementProfile: (chartResult as any).elementProfile,
+            pillars: chartResult.pillars,
             fiveElementDistribution: chartResult.fiveElementDistribution,
             majorLuckCycles: majorLuckCycles.map(c => ({
               ...c,
@@ -442,15 +449,12 @@ export async function POST(request: Request) {
 
           const userPrompt = `${lifetimePrompt}\n\n---\n## 입력 데이터\n${JSON.stringify(contextData, null, 2)}\n\n## 기존 결정론적 분석 (참고하여 더 풍부하게 확장하세요)\n- 생애 총론: ${lifetimeFortune.lifetimeNarrative}\n- 현재 대운: ${lifetimeFortune.currentDecadeSummary}\n- 올해 세운: ${lifetimeFortune.currentYearSummary}`;
 
-          const isGoogle = !!process.env.GOOGLE_API_KEY;
-
-          if (isGoogle) {
-            // @ts-ignore — optional dependency
+          if (llmConfig.provider === "google") {
             const { ChatGoogleGenerativeAI } = await import("@langchain/google-genai");
             const { SystemMessage, HumanMessage } = await import("@langchain/core/messages");
             const llm = new ChatGoogleGenerativeAI({
-              apiKey: process.env.GOOGLE_API_KEY!,
-              model: process.env.GOOGLE_MODEL || "gemini-2.5-flash",
+              apiKey: llmConfig.apiKey,
+              model: llmConfig.model,
               temperature: 0.3,
             });
             const response = await llm.invoke([
@@ -466,10 +470,11 @@ export async function POST(request: Request) {
           } else {
             const { ChatOpenAI } = await import("@langchain/openai");
             const { SystemMessage, HumanMessage } = await import("@langchain/core/messages");
+            const temperature = resolveOpenAITemperature(llmConfig.model, 0.3);
             const llm = new ChatOpenAI({
-              openAIApiKey: process.env.OPENAI_API_KEY!,
-              modelName: process.env.OPENAI_MODEL || "gpt-6-luna",
-              temperature: 0.3,
+              openAIApiKey: llmConfig.apiKey,
+              modelName: llmConfig.model,
+              ...(temperature !== undefined ? { temperature } : {}),
             });
             const response = await llm.invoke([
               new SystemMessage(systemPrompt),
@@ -488,6 +493,8 @@ export async function POST(request: Request) {
         // Deterministic fallback already set — no action needed
       }
     }
+
+    auth.markAnonymousTrialUsed();
 
     return NextResponse.json({
       status: "ok",

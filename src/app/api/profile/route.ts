@@ -53,8 +53,8 @@ export async function GET() {
         updatedAt: birthProfile.updated_at,
       } : null,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Unhandled error in GET /api/profile:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: (err instanceof Error ? err.message : String(err)) }, { status: 500 });
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,28 @@ export default function SignUpPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [isAnonymousUpgrade, setIsAnonymousUpgrade] = useState(false);
+
+  useEffect(() => {
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+      return;
+    }
+    try {
+      (async () => {
+        try {
+          const supabase = createClient();
+          const res = await supabase.auth.getUser();
+          if ((res?.data?.user as { is_anonymous?: boolean } | null)?.is_anonymous) {
+            setIsAnonymousUpgrade(true);
+          }
+        } catch {
+          // ignore
+        }
+      })();
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,6 +51,39 @@ export default function SignUpPage() {
 
     try {
       const supabase = createClient();
+
+      if (isAnonymousUpgrade) {
+        const { data: upgradeData, error: upgradeError } = await supabase.auth.updateUser({
+          email,
+          password,
+          data: { display_name: name },
+        });
+
+        if (upgradeError) {
+          if (upgradeError.message.includes("already registered") || upgradeError.message.includes("already been registered")) {
+            setError("이미 등록된 이메일입니다. 로그인 페이지에서 기존 계정으로 로그인해 주세요.");
+          } else {
+            setError(upgradeError.message);
+          }
+          return;
+        }
+
+        if (upgradeData.user) {
+          localStorage.setItem("user-session", JSON.stringify({
+            userId: upgradeData.user.id,
+            email: upgradeData.user.email || email,
+            name,
+          }));
+          const hasProfile = Boolean(localStorage.getItem("user-birth-profile"));
+          if (!upgradeData.user.email_confirmed_at) {
+            setSuccess("계정 승계 요청이 완료되었습니다. 기존 체험 기록이 유지되며, 인증 메일을 확인해 주세요.");
+          } else {
+            window.location.href = hasProfile ? "/app/daily" : "/app/onboarding";
+          }
+        }
+        return;
+      }
+
       const { data, error: authError } = await supabase.auth.signUp({
         email,
         password,
@@ -57,9 +112,6 @@ export default function SignUpPage() {
           name,
         }));
 
-        // Set non-conflicting auth flag cookie while letting @supabase/ssr manage sb-* cookies
-        document.cookie = `vibe-auth-flag=1; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
-
         window.location.href = "/app/onboarding";
       }
     } catch (err: unknown) {
@@ -84,6 +136,12 @@ export default function SignUpPage() {
             TCO-Vibe 운영 코치 시스템의 새로운 멤버가 됩니다.
           </p>
         </div>
+
+        {isAnonymousUpgrade && (
+          <div className="p-3.5 bg-indigo-950/50 border border-indigo-500/40 rounded-xl text-xs text-indigo-200 leading-relaxed text-center">
+            체험 중인 사주·바이브·운세 기록이 정식 계정으로 그대로 승계됩니다.
+          </div>
+        )}
 
         {error && (
           <div role="alert" className="p-3 bg-red-950/40 border border-red-900/50 rounded-lg text-xs text-red-400 text-center">

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // ---------------------------------------------------------------------------
-// Types
+// Types & Constants
 // ---------------------------------------------------------------------------
 
 /**
@@ -9,6 +9,11 @@ import { z } from "zod";
  * Each purpose maps to a separate env var for model selection.
  */
 export type ModelPurpose = "forecast" | "rewrite" | "safety";
+export type ProviderKey = "mock" | "openai" | "google" | "anthropic";
+
+export const DEFAULT_OPENAI_MODEL = "gpt-6.1-terra";
+export const DEFAULT_GOOGLE_MODEL = "gemini-2.5-flash";
+export const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-4-20250514";
 
 export interface LLMProvider {
   generateStructuredOutput<T>(
@@ -19,10 +24,6 @@ export interface LLMProvider {
     purpose?: ModelPurpose
   ): Promise<T>;
 }
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
 
 const MAX_RETRIES = 3;
 const BACKOFF_MS = [500, 1500, 4000];
@@ -36,24 +37,44 @@ function sleep(ms: number): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Supported provider keys
+// Provider & Model Resolution Helpers
 // ---------------------------------------------------------------------------
 
-type ProviderKey = "mock" | "openai" | "google" | "anthropic";
+export function normalizeProviderKey(raw?: string): ProviderKey {
+  const val = (raw || "").trim().toLowerCase();
+  if (val === "openai") return "openai";
+  if (val === "google" || val === "gemini") return "google";
+  if (val === "anthropic" || val === "claude") return "anthropic";
+  return "mock";
+}
+
+export function resolveDefaultModelForProvider(provider: ProviderKey): string {
+  switch (provider) {
+    case "openai":
+      return process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL;
+    case "google":
+      return process.env.GOOGLE_MODEL || process.env.GEMINI_MODEL || DEFAULT_GOOGLE_MODEL;
+    case "anthropic":
+      return process.env.ANTHROPIC_MODEL || DEFAULT_ANTHROPIC_MODEL;
+    case "mock":
+    default:
+      return "mock";
+  }
+}
 
 /**
  * Resolve which concrete provider & model to use for a given purpose.
  *
  * Routing rules:
- *   - 'forecast' → primary model (LLM_PROVIDER / OPENAI_MODEL)
+ *   - 'forecast' → primary model (LLM_PROVIDER + provider-specific *_MODEL env var)
  *   - 'rewrite'  → REWRITE_MODEL env var (falls back to primary)
  *   - 'safety'   → SAFETY_MODEL env var (falls back to primary)
  *
  * The model string may include a provider prefix:
- *   e.g. "google:gemini-2.5-flash" or "anthropic:claude-sonnet-4-20250514"
+ *   e.g. "google:gemini-2.5-flash", "gemini:gemini-2.5-flash", "openai:gpt-6.1-terra"
  *   If no prefix, the default provider is used.
  */
-function resolveProviderAndModel(
+export function resolveProviderAndModel(
   purpose: ModelPurpose,
   defaultProvider: ProviderKey,
   defaultModel: string,
@@ -72,28 +93,84 @@ function resolveProviderAndModel(
       break;
   }
 
-  // If no override, use defaults
   if (!modelSpec) {
     return { provider: defaultProvider, model: defaultModel };
   }
 
-  // Check for provider prefix "provider:model"
   const colonIdx = modelSpec.indexOf(":");
   if (colonIdx > 0) {
-    const providerPrefix = modelSpec.slice(0, colonIdx).toLowerCase() as ProviderKey;
-    const model = modelSpec.slice(colonIdx + 1);
-    if (["openai", "google", "anthropic"].includes(providerPrefix)) {
-      return { provider: providerPrefix, model };
+    const rawPrefix = modelSpec.slice(0, colonIdx).toLowerCase();
+    const modelPart = modelSpec.slice(colonIdx + 1).trim();
+    const mappedProvider = normalizeProviderKey(rawPrefix);
+    if (mappedProvider !== "mock") {
+      return {
+        provider: mappedProvider,
+        model: modelPart || resolveDefaultModelForProvider(mappedProvider),
+      };
     }
   }
 
-  // No prefix → use with default provider
   return { provider: defaultProvider, model: modelSpec };
+}
+
+export function resolveActiveChatProviderConfig(): {
+  provider: ProviderKey;
+  model: string;
+  apiKey?: string;
+} {
+  const openaiKey = process.env.OPENAI_API_KEY;
+  const googleKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
+  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+
+  const envChoice = process.env.LLM_PROVIDER;
+  let provider: ProviderKey = envChoice
+    ? normalizeProviderKey(envChoice)
+    : openaiKey
+      ? "openai"
+      : googleKey
+        ? "google"
+        : anthropicKey
+          ? "anthropic"
+          : "mock";
+
+  const keyMap: Record<ProviderKey, string | undefined> = {
+    openai: openaiKey,
+    google: googleKey,
+    anthropic: anthropicKey,
+    mock: undefined,
+  };
+
+  if (provider !== "mock" && !keyMap[provider]) {
+    if (openaiKey) provider = "openai";
+    else if (googleKey) provider = "google";
+    else if (anthropicKey) provider = "anthropic";
+    else provider = "mock";
+  }
+
+  return {
+    provider,
+    model: resolveDefaultModelForProvider(provider),
+    apiKey: keyMap[provider],
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Provider-specific invocation helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * OpenAI reasoning / next-gen models (o1+, gpt-5+, gpt-6+) reject non-default
+ * temperature values with HTTP 400. Return undefined so default (1) is used.
+ */
+export function resolveOpenAITemperature(
+  model: string,
+  desiredTemp: number,
+): number | undefined {
+  if (/^(o[1-9]|gpt-(5|6))/i.test(model.trim())) {
+    return undefined;
+  }
+  return desiredTemp;
+}
 
 async function invokeOpenAI<T>(
   apiKey: string,
@@ -104,11 +181,12 @@ async function invokeOpenAI<T>(
 ): Promise<T> {
   const { ChatOpenAI } = await import("@langchain/openai");
   const { SystemMessage, HumanMessage } = await import("@langchain/core/messages");
+  const temperature = resolveOpenAITemperature(model, 0.2);
 
   const llm = new ChatOpenAI({
     openAIApiKey: apiKey,
     modelName: model,
-    temperature: 0.2,
+    ...(temperature !== undefined ? { temperature } : {}),
   }).withStructuredOutput(schema);
 
   const response = await llm.invoke([
@@ -126,7 +204,6 @@ async function invokeGoogle<T>(
   systemPrompt: string,
   schema: z.ZodType<T>,
 ): Promise<T> {
-  // @ts-ignore — optional dependency, only loaded when Google provider is configured
   const { ChatGoogleGenerativeAI } = await import("@langchain/google-genai");
   const { SystemMessage, HumanMessage } = await import("@langchain/core/messages");
 
@@ -151,7 +228,6 @@ async function invokeAnthropic<T>(
   systemPrompt: string,
   schema: z.ZodType<T>,
 ): Promise<T> {
-  // @ts-ignore — optional dependency, only loaded when Anthropic provider is configured
   const { ChatAnthropic } = await import("@langchain/anthropic");
   const { SystemMessage, HumanMessage } = await import("@langchain/core/messages");
 
@@ -183,27 +259,51 @@ export class LLMProviderAdapter implements LLMProvider {
   private anthropicKey?: string;
 
   constructor() {
-    this.defaultProvider = (process.env.LLM_PROVIDER as ProviderKey) || "mock";
-    this.defaultModel = process.env.OPENAI_MODEL || "gpt-6-luna";
-
-    // Collect API keys
     this.openaiKey = process.env.OPENAI_API_KEY;
     this.googleKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
     this.anthropicKey = process.env.ANTHROPIC_API_KEY;
 
-    // Validate default provider has a key
-    if (this.defaultProvider === "openai" && !this.openaiKey) {
-      console.warn("OPENAI_API_KEY is missing. Falling back to mock LLM provider.");
-      this.defaultProvider = "mock";
+    let provider = normalizeProviderKey(process.env.LLM_PROVIDER);
+
+    if (provider === "openai" && !this.openaiKey) {
+      if (this.googleKey) {
+        console.warn("OPENAI_API_KEY is missing. Failing over default provider to google.");
+        provider = "google";
+      } else {
+        console.warn("OPENAI_API_KEY is missing. Falling back to mock LLM provider.");
+        provider = "mock";
+      }
+    } else if (provider === "google" && !this.googleKey) {
+      if (this.openaiKey) {
+        console.warn("GOOGLE_API_KEY is missing. Failing over default provider to openai.");
+        provider = "openai";
+      } else {
+        console.warn("GOOGLE_API_KEY is missing. Falling back to mock LLM provider.");
+        provider = "mock";
+      }
+    } else if (provider === "anthropic" && !this.anthropicKey) {
+      if (this.openaiKey) {
+        console.warn("ANTHROPIC_API_KEY is missing. Failing over default provider to openai.");
+        provider = "openai";
+      } else if (this.googleKey) {
+        console.warn("ANTHROPIC_API_KEY is missing. Failing over default provider to google.");
+        provider = "google";
+      } else {
+        console.warn("ANTHROPIC_API_KEY is missing. Falling back to mock LLM provider.");
+        provider = "mock";
+      }
     }
-    if (this.defaultProvider === "google" && !this.googleKey) {
-      console.warn("GOOGLE_API_KEY is missing. Falling back to mock LLM provider.");
-      this.defaultProvider = "mock";
-    }
-    if (this.defaultProvider === "anthropic" && !this.anthropicKey) {
-      console.warn("ANTHROPIC_API_KEY is missing. Falling back to mock LLM provider.");
-      this.defaultProvider = "mock";
-    }
+
+    this.defaultProvider = provider;
+    this.defaultModel = resolveDefaultModelForProvider(provider);
+  }
+
+  getDefaultProvider(): ProviderKey {
+    return this.defaultProvider;
+  }
+
+  getDefaultModel(): string {
+    return this.defaultModel;
   }
 
   async generateStructuredOutput<T>(
@@ -213,7 +313,6 @@ export class LLMProviderAdapter implements LLMProvider {
     fallback: T,
     purpose: ModelPurpose = "forecast",
   ): Promise<T> {
-    // Resolve which provider & model to use for this purpose
     const { provider, model } = resolveProviderAndModel(
       purpose,
       this.defaultProvider,
@@ -225,7 +324,6 @@ export class LLMProviderAdapter implements LLMProvider {
       return this.generateMockResponse(schema, fallback);
     }
 
-    // Verify the resolved provider has a valid API key
     const apiKey = this.getApiKey(provider);
     if (!apiKey) {
       console.warn(
@@ -234,7 +332,6 @@ export class LLMProviderAdapter implements LLMProvider {
       return fallback;
     }
 
-    // Circuit Breaker Check
     if (Date.now() < circuitOpenUntil) {
       console.warn(
         `[LLM Provider] Circuit is OPEN until ${new Date(circuitOpenUntil).toISOString()}. Returning fallback directly.`,
@@ -257,7 +354,6 @@ export class LLMProviderAdapter implements LLMProvider {
           schema,
         );
 
-        // Success: Reset circuit state
         consecutiveFailures = 0;
         return response;
       } catch (err) {
@@ -267,10 +363,39 @@ export class LLMProviderAdapter implements LLMProvider {
         );
 
         if (i === MAX_RETRIES - 1) {
-          // Last retry failed: increment failure counter
+          // 1-shot cross-provider failover (openai <-> google) before opening circuit
+          const altProvider: ProviderKey | null =
+            provider === "openai" && this.googleKey
+              ? "google"
+              : provider === "google" && this.openaiKey
+                ? "openai"
+                : null;
+          if (altProvider) {
+            const altKey = this.getApiKey(altProvider)!;
+            const altModel = resolveDefaultModelForProvider(altProvider);
+            try {
+              console.warn(`[LLM Provider] Failing over to ${altProvider}/${altModel}...`);
+              const altResponse = await this.invokeProvider<T>(
+                altProvider,
+                altKey,
+                altModel,
+                prompt,
+                systemPrompt,
+                schema,
+              );
+              consecutiveFailures = 0;
+              return altResponse;
+            } catch (altErr) {
+              console.warn(
+                `[LLM Provider] Failover ${altProvider}/${altModel} also failed:`,
+                altErr instanceof Error ? altErr.message : altErr,
+              );
+            }
+          }
+
           consecutiveFailures++;
           if (consecutiveFailures >= 5) {
-            circuitOpenUntil = Date.now() + 600_000; // Open circuit for 10 minutes
+            circuitOpenUntil = Date.now() + 600_000;
             console.error(
               `[LLM Provider] 5 consecutive failures reached. Circuit is now OPEN for 10 minutes.`,
             );
@@ -281,7 +406,6 @@ export class LLMProviderAdapter implements LLMProvider {
           return fallback;
         }
 
-        // Sleep with exponential backoff before retrying
         await sleep(BACKOFF_MS[i]);
       }
     }
@@ -326,7 +450,7 @@ export class LLMProviderAdapter implements LLMProvider {
     }
   }
 
-  private generateMockResponse<T>(schema: z.ZodType<T>, fallback: T): T {
+  private generateMockResponse<T>(_schema: z.ZodType<T>, fallback: T): T {
     return fallback;
   }
 }

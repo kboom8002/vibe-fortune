@@ -59,9 +59,14 @@ const RISK_META: Record<
     desc: "충분한 검증 없이 성과나 납기를 낙관적으로 약속할 위험",
     mitigation: "최종 확정 전 사실 근거 1가지와 버퍼 일정을 먼저 점검하세요.",
   },
+  overload: {
+    label: "과부하 주의 (Overload)",
+    desc: "수면 부족이나 일정 집중으로 인해 인지·실행 에너지가 급격히 소모될 위험",
+    mitigation: "고밀도 의사결정을 줄이고 최소 1개의 회복 블록을 강제 확보하세요.",
+  },
   burnout: {
-    label: "번아웃 고갈 (Burnout)",
-    desc: "수면 부족이나 과부하로 인해 인지·신체 에너지가 급격히 소진될 위험",
+    label: "과부하 주의 (Overload)",
+    desc: "수면 부족이나 일정 집중으로 인해 인지·실행 에너지가 급격히 소모될 위험",
     mitigation: "고밀도 의사결정을 줄이고 최소 1개의 회복 블록을 강제 확보하세요.",
   },
   relationshipDryness: {
@@ -91,8 +96,8 @@ const RISK_META: Record<
     mitigation: "신규 요청은 즉시 수락하지 말고 2시간 유예 후 가용 슬롯을 먼저 확인하세요.",
   },
   burnoutDepletionRisk: {
-    label: "번아웃 고갈 (Burnout)",
-    desc: "수면 부족이나 과부하로 인해 인지·신체 에너지가 급격히 소진될 위험",
+    label: "과부하 주의 (Overload)",
+    desc: "수면 부족이나 일정 집중으로 인해 인지·실행 에너지가 급격히 소모될 위험",
     mitigation: "고밀도 의사결정을 줄이고 최소 1개의 회복 블록을 강제 확보하세요.",
   },
 };
@@ -111,35 +116,42 @@ export default function RiskDashboardPage() {
   const [hasLiveRisk, setHasLiveRisk] = useState(false);
 
   useEffect(() => {
-    try {
-      const savedRisk = localStorage.getItem("last-risk-vector");
-      if (savedRisk) {
-        const parsed = JSON.parse(savedRisk);
-        setRiskVector({
-          overextension: Number(parsed.overextension ?? parsed.overcommitRisk ?? 0.58),
-          scopeLeak: Number(parsed.scopeLeak ?? parsed.boundaryLeakRisk ?? 0.52),
-          overclaim: Number(parsed.overclaim ?? parsed.PrematureClosureRisk ?? 0.36),
-          burnout: Number(parsed.burnout ?? parsed.burnoutDepletionRisk ?? 0.64),
-          relationshipDryness: Number(parsed.relationshipDryness ?? parsed.ruminationRisk ?? 0.45),
-          emotionalOverreaction: Number(parsed.emotionalOverreaction ?? parsed.conflictEscalationRisk ?? 0.42),
-          legalSafetyRisk: Number(parsed.legalSafetyRisk ?? parsed.impulsiveSpendRisk ?? 0.28),
-          missedOpportunity: Number(parsed.missedOpportunity ?? parsed.avoidanceDelayRisk ?? 0.39),
-          primaryRisk: parsed.primaryRisk || "burnout",
-          secondaryRisk: parsed.secondaryRisk || "overextension",
-        });
-        setHasLiveRisk(true);
-      }
-
-      const lastReq = localStorage.getItem("last-forecast-request");
-      if (lastReq) {
-        const parsedReq = JSON.parse(lastReq);
-        if ((parsedReq?.vibeCheckIn?.arousal ?? 5) >= 7) {
-          setOperatorNames(["STRESS_DAMPENER", "HOLD_BOUNDARY", "DEFER_HIGH_STAKES"]);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const savedRisk = localStorage.getItem("last-risk-vector");
+        if (savedRisk) {
+          const parsed = JSON.parse(savedRisk);
+          setRiskVector({
+            overextension: Number(parsed.overextension ?? parsed.overcommitRisk ?? 0.58),
+            scopeLeak: Number(parsed.scopeLeak ?? parsed.boundaryLeakRisk ?? 0.52),
+            overclaim: Number(parsed.overclaim ?? parsed.PrematureClosureRisk ?? 0.36),
+            burnout: Number(parsed.overload ?? parsed.burnout ?? parsed.burnoutDepletionRisk ?? 0.64),
+            relationshipDryness: Number(parsed.relationshipDryness ?? parsed.ruminationRisk ?? 0.45),
+            emotionalOverreaction: Number(parsed.emotionalOverreaction ?? parsed.conflictEscalationRisk ?? 0.42),
+            legalSafetyRisk: Number(parsed.legalSafetyRisk ?? parsed.impulsiveSpendRisk ?? 0.28),
+            missedOpportunity: Number(parsed.missedOpportunity ?? parsed.avoidanceDelayRisk ?? 0.39),
+            primaryRisk: parsed.primaryRisk || "burnout",
+            secondaryRisk: parsed.secondaryRisk || "overextension",
+          });
+          setHasLiveRisk(true);
         }
+
+        const lastReq = localStorage.getItem("last-forecast-request");
+        if (lastReq) {
+          const parsedReq = JSON.parse(lastReq);
+          if ((parsedReq?.vibeCheckIn?.arousal ?? 5) >= 7) {
+            setOperatorNames(["STRESS_DAMPENER", "HOLD_BOUNDARY", "DEFER_HIGH_STAKES"]);
+          }
+        }
+      } catch (e) {
+        console.warn("Failed to load risk vector from localStorage:", e);
       }
-    } catch (e) {
-      console.warn("Failed to load risk vector from localStorage:", e);
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const scoreKeys: (keyof Omit<CanonicalRiskState, "primaryRisk" | "secondaryRisk">)[] = [
@@ -153,10 +165,11 @@ export default function RiskDashboardPage() {
     "missedOpportunity",
   ];
 
+  const riskRecord = riskVector as unknown as Record<string, unknown>;
   const primaryMeta = RISK_META[riskVector.primaryRisk] || RISK_META.burnout;
   const secondaryMeta = RISK_META[riskVector.secondaryRisk] || RISK_META.overextension;
-  const primaryVal = Number((riskVector as any)[riskVector.primaryRisk] ?? riskVector.burnout ?? 0.64);
-  const secondaryVal = Number((riskVector as any)[riskVector.secondaryRisk] ?? riskVector.overextension ?? 0.58);
+  const primaryVal = Number(riskRecord[riskVector.primaryRisk] ?? riskVector.burnout ?? 0.64);
+  const secondaryVal = Number(riskRecord[riskVector.secondaryRisk] ?? riskVector.overextension ?? 0.58);
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-50 pb-24 md:pb-16 font-sans">

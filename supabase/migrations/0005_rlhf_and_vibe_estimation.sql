@@ -1,32 +1,99 @@
 -- 0005_rlhf_and_vibe_estimation.sql
--- Alter profiles to support RLHF tuning parameters and create the forecast_feedbacks table
+-- TCO-Vibe Fortune Coach v2: UPDATE RLS policies + automatic profile creation trigger on auth.users
 
-alter table profiles 
-add column if not exists rlhf_bias jsonb not null default '{"intensity_offset": 0, "risk_sensitivity": 1.0, "tone_preference": null, "action_count_limit": null}'::jsonb;
+-- 1. Idempotent UPDATE RLS policies for user-owned tables
+drop policy if exists "manse_charts_update_own" on manse_charts;
+create policy "manse_charts_update_own"
+  on manse_charts for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
--- Create forecast_feedbacks table
-create table if not exists forecast_feedbacks (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  forecast_output_id uuid not null references forecast_outputs(id) on delete cascade,
-  rating integer not null check (rating >= 1 and rating <= 5),
-  feedback_tags text[] not null default '{}'::text[],
-  comment text,
-  created_at timestamptz not null default now()
-);
+drop policy if exists "major_luck_cycles_update_own" on major_luck_cycles;
+create policy "major_luck_cycles_update_own"
+  on major_luck_cycles for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
--- Enable RLS
-alter table forecast_feedbacks enable row level security;
+drop policy if exists "vibe_checkins_update_own" on vibe_checkins;
+create policy "vibe_checkins_update_own"
+  on vibe_checkins for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
--- Create policies for forecast_feedbacks
-create policy "forecast_feedbacks_select_own" on forecast_feedbacks 
-  for select using (auth.uid() = user_id);
+drop policy if exists "forecast_requests_update_own" on forecast_requests;
+create policy "forecast_requests_update_own"
+  on forecast_requests for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
-create policy "forecast_feedbacks_insert_own" on forecast_feedbacks 
-  for insert with check (auth.uid() = user_id);
+drop policy if exists "context_tensors_update_own" on context_tensors;
+create policy "context_tensors_update_own"
+  on context_tensors for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
-create policy "forecast_feedbacks_update_own" on forecast_feedbacks 
-  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "concept_states_update_own" on concept_states;
+create policy "concept_states_update_own"
+  on concept_states for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
-create policy "forecast_feedbacks_delete_own" on forecast_feedbacks 
-  for delete using (auth.uid() = user_id);
+drop policy if exists "risk_vectors_update_own" on risk_vectors;
+create policy "risk_vectors_update_own"
+  on risk_vectors for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "action_policies_update_own" on action_policies;
+create policy "action_policies_update_own"
+  on action_policies for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "forecast_outputs_update_own" on forecast_outputs;
+create policy "forecast_outputs_update_own"
+  on forecast_outputs for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "safety_events_update_own" on safety_events;
+create policy "safety_events_update_own"
+  on safety_events for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "forecast_feedbacks_update_own" on forecast_feedbacks;
+create policy "forecast_feedbacks_update_own"
+  on forecast_feedbacks for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- 2. Auto-provision profiles row whenever a user (regular or anonymous) is created in auth.users
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (user_id, display_name)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data->>'display_name', new.raw_user_meta_data->>'full_name')
+  )
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+
+-- 3. Backfill any existing auth.users lacking a profiles row
+insert into public.profiles (user_id)
+select id from auth.users
+on conflict (user_id) do nothing;

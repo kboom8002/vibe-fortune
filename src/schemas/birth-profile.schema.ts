@@ -6,7 +6,7 @@ export const MansePolicySchema = z.object({
   monthBoundary: z.literal("solar_terms"),
   dayEpoch: z.literal("verified_jdn_epoch"),
   hourPolicy: z.literal("standard_2h"),
-  nightZiPolicy: z.enum(["disabled", "enabled"]),
+  nightZiPolicy: z.enum(["disabled", "enabled", "split_midnight", "next_day", "traditional"]),
   trueSolarTime: z.boolean(),
   majorLuckDirectionRule: z.literal("gender_yinyang_year_stem"),
   majorLuckStartRule: z.literal("days_to_jieqi_divide_by_3"),

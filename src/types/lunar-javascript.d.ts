@@ -10,8 +10,12 @@ declare module "lunar-javascript" {
   }
   export class Lunar {
     getEightChar(): EightChar;
+    getYearGan(): string;
+    getYearZhi(): string;
+    getYearInGanZhi(): string;
   }
   export class EightChar {
+    setSect(sect: number): void;
     getYearGan(): string;
     getYearZhi(): string;
     getMonthGan(): string;
@@ -28,5 +32,6 @@ declare module "lunar-javascript" {
   export class DaYun {
     getGanZhi(): string;
     getStartAge(): number;
+    getStartYear?(): number;
   }
 }

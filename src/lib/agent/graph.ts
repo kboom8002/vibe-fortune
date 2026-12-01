@@ -6,7 +6,8 @@ import { tcoPackLoader, loadTcoPacks } from "../tco/pack-loader";
 import { loadPrompt } from "./prompt-loader";
 import { llmProvider } from "@/lib/llm/provider";
 import { checkInputSafety, checkOutputSafety } from "@/lib/safety";
-import { getDbClient } from "@/lib/supabase/db";
+import { getDbClient, runWithUserDbClient } from "@/lib/supabase/db";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { recomposeFromReceipts } from "./recomposition";
 import { buildRAGContext, formatRAGContextForPrompt } from "./rag-context";
 import {
@@ -16,8 +17,12 @@ import {
   generateVibePrescription,
 } from "./vibe-rewriter";
 import { ContextTensorSchema } from "@/schemas/context-tensor.schema";
-import { RiskVectorSchema } from "@/schemas/risk-vector.schema";
+import { RiskVectorSchema, type RiskVector } from "@/schemas/risk-vector.schema";
 import { ActionPolicySchema } from "@/schemas/action-policy.schema";
+import type { AgentWarningSchema } from "@/schemas/agent-state.schema";
+import type { RLHFBias } from "@/schemas/profile.schema";
+import type { ForecastOutput } from "@/schemas/forecast-output.schema";
+import { normalizePersonalContext } from "@/schemas/personal-context.schema";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -52,7 +57,13 @@ export async function InputIntakeNode(state: VibeFortuneAgentState): Promise<Par
 // 2. SafetyGateNode
 export async function SafetyGateNode(state: VibeFortuneAgentState): Promise<Partial<VibeFortuneAgentState>> {
   const history = [...(state.runtime?.nodeHistory || []), "SafetyGateNode"];
-  const userMessage = state.input?.userMessage || "";
+  const userMessage = [
+    state.input?.userMessage,
+    state.vibeCheckIn?.oneLineEvent,
+    state.input?.vibeCheckIn?.oneLineEvent,
+  ]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .join(" ");
   const safetyFlags = [...(state.safetyFlags || [])];
   const warnings = [...(state.warnings || [])];
   const errors = [...(state.errors || [])];
@@ -117,7 +128,7 @@ export async function SafetyGateNode(state: VibeFortuneAgentState): Promise<Part
       id: crypto.randomUUID(),
       userId: state.userId || "local-user",
       forecastRequestId: state.requestId || crypto.randomUUID(),
-      mode: (state.input?.forecastScope as any) || "daily",
+      mode: state.input?.forecastScope || "daily",
       outputJson: {
         summary: blockMessage,
         oneLineConclusion: blockMessage,
@@ -168,16 +179,22 @@ export async function LoadUserContextNode(state: VibeFortuneAgentState): Promise
   try {
     const supabase = getDbClient();
 
-    // 0. Load profile to get rlhf_bias
+    // 0. Load profile to get rlhf_bias and personal_context
     let rlhfBias = state.rlhfBias;
+    let personalContext = state.personalContext ? normalizePersonalContext(state.personalContext) : undefined;
     const { data: prof, error: profError } = await supabase
       .from("profiles")
-      .select("rlhf_bias")
+      .select("rlhf_bias, personal_context")
       .eq("user_id", userId)
       .maybeSingle();
 
+    if (prof && !profError && prof.personal_context) {
+      const dbCtx = normalizePersonalContext(prof.personal_context);
+      personalContext = { ...dbCtx, ...(personalContext || {}) };
+    }
+
     if (prof && !profError && prof.rlhf_bias) {
-      rlhfBias = prof.rlhf_bias as any;
+      rlhfBias = prof.rlhf_bias as RLHFBias;
     } else if (!rlhfBias) {
       rlhfBias = {
         intensity_offset: 0,
@@ -205,7 +222,7 @@ export async function LoadUserContextNode(state: VibeFortuneAgentState): Promise
           name: bp.name,
           birthDateTime: bp.birth_datetime,
           timezone: bp.timezone,
-          gender: bp.gender as any,
+          gender: bp.gender as "male" | "female" | "other" | "unspecified",
           birthLocation: bp.birth_location || undefined,
           providedChart: bp.provided_chart || undefined,
           calculationPolicy: bp.calculation_policy,
@@ -290,6 +307,7 @@ export async function LoadUserContextNode(state: VibeFortuneAgentState): Promise
       recentRunReceipts,
       recentVibes,
       recentForecastOutputs,
+      personalContext,
       rlhfBias,
       runtime: {
         ...state.runtime,
@@ -359,14 +377,16 @@ export async function ManseCalculatorNode(state: VibeFortuneAgentState): Promise
       targetDateStr = `${targetDateStr}-01`;
     }
 
-    const [yearPart, monthPart] = targetDateStr.split("-");
+    const [yearPart, monthPart, dayPart] = targetDateStr.split("-");
     const targetYear = parseInt(yearPart, 10) || new Date().getFullYear();
     const targetMonth = parseInt(monthPart, 10) || new Date().getMonth() + 1;
+    const targetDay = parseInt(dayPart, 10) || 15;
 
     const chart = calculateChart({
       birthDateTime: bp.birthDateTime,
       timezone: bp.timezone || tz,
-      gender: bp.gender as any,
+      gender: bp.gender as "male" | "female" | "other" | "unspecified",
+      policy: bp.calculationPolicy,
     });
 
     const providedChart = state.input?.providedChart || state.providedChart || bp.providedChart;
@@ -375,17 +395,19 @@ export async function ManseCalculatorNode(state: VibeFortuneAgentState): Promise
 
     const majorLuck = calculateMajorLuck({
       chart,
-      gender: bp.gender as any,
+      gender: bp.gender as "male" | "female" | "other" | "unspecified",
+      timezone: bp.timezone || tz,
+      policy: bp.calculationPolicy,
     });
 
-    const annualLuck = calculateAnnualLuck({ year: targetYear });
-    const monthlyLuck = calculateMonthlyLuck({ year: targetYear, month: targetMonth });
+    const annualLuck = calculateAnnualLuck({ year: targetYear, month: targetMonth, day: targetDay });
+    const monthlyLuck = calculateMonthlyLuck({ year: targetYear, month: targetMonth, day: targetDay });
     const dailyLuckRange = calculateDailyLuckRange({ from: targetDateStr, to: targetDateStr, timezone: tz });
     const dailyLuck = dailyLuckRange.days[0];
 
     chart.warnings.forEach(w => {
       warnings.push({
-        code: w as any,
+        code: w as z.infer<typeof AgentWarningSchema>["code"],
         message: `만세력 연산 경고: ${w}`,
         node: "ManseCalculatorNode",
         userVisible: true,
@@ -461,7 +483,7 @@ export async function VibeEstimatorNode(state: VibeFortuneAgentState): Promise<P
   const warnings = [...(state.warnings || [])];
 
   // 1. Saju / Temporal Prior Calculation
-  let sajuVibe = { valence: 5.0, arousal: 5.0, energy: 5.0, focus: 5.0, socialLoad: 5.0 };
+  const sajuVibe = { valence: 5.0, arousal: 5.0, energy: 5.0, focus: 5.0, socialLoad: 5.0 };
 
   const dmElement = state.chart?.dayMaster?.element; // wood, fire, earth, metal, water
   const dmStrength = state.chart?.dayMaster?.strength?.judgment; // strong, weak, balanced
@@ -544,7 +566,7 @@ export async function VibeEstimatorNode(state: VibeFortuneAgentState): Promise<P
   sajuVibe.socialLoad = Math.min(10, Math.max(0, sajuVibe.socialLoad + socialOffset));
 
   // 2. History Prior Calculation (past run receipts & past vibes)
-  let historyVibe = { ...sajuVibe };
+  const historyVibe = { ...sajuVibe };
   let hasHistory = false;
 
   // Let's check past run receipts completion rate
@@ -553,8 +575,15 @@ export async function VibeEstimatorNode(state: VibeFortuneAgentState): Promise<P
     const lastThree = state.recentRunReceipts.slice(0, 3);
     const completionScores = lastThree.map(r => {
       let score = 1.0;
-      if (r.whatIDeferred && r.whatIDeferred.trim().length > 0) score -= 0.4;
-      if (!r.whatIDid || r.whatIDid.trim().length === 0) score -= 0.6;
+      const deferredText = (r.whatIDeferred || "").trim();
+      const emptyMarkers = new Set(["n/a", "none", "없음", "-"]);
+      const hasRealDeferred =
+        deferredText.length > 0 && !emptyMarkers.has(deferredText.toLowerCase());
+      if (hasRealDeferred) score -= 0.4;
+      const doneText = (r.whatIDid || "").trim().toLowerCase();
+      if (doneText.length === 0 || doneText === "n/a" || doneText === "none") {
+        score -= 0.6;
+      }
       return Math.max(0, score);
     });
     const avgCompletion = completionScores.reduce((a, b) => a + b, 0) / completionScores.length;
@@ -682,6 +711,21 @@ export async function VibeCheckInParserNode(state: VibeFortuneAgentState): Promi
   const warnings = [...(state.warnings || [])];
 
   let vibe = state.vibeCheckIn;
+  if (!vibe && state.input?.vibeCheckIn) {
+    const rawIn = state.input.vibeCheckIn;
+    vibe = {
+      id: rawIn.id || crypto.randomUUID(),
+      userId: rawIn.userId || state.userId,
+      valence: rawIn.valence ?? state.estimatedVibe?.valence ?? 5,
+      arousal: rawIn.arousal ?? state.estimatedVibe?.arousal ?? 5,
+      energy: rawIn.energy ?? state.estimatedVibe?.energy ?? 5,
+      focus: rawIn.focus ?? state.estimatedVibe?.focus ?? 5,
+      socialLoad: rawIn.socialLoad ?? state.estimatedVibe?.socialLoad ?? 5,
+      sleepHours: rawIn.sleepHours,
+      oneLineEvent: rawIn.oneLineEvent,
+      createdAt: rawIn.createdAt || new Date().toISOString(),
+    };
+  }
   if (!vibe) {
     if (state.estimatedVibe) {
       vibe = state.estimatedVibe;
@@ -748,7 +792,10 @@ export async function ContextTensorBuilderNode(state: VibeFortuneAgentState): Pr
       // Map RunReceiptSchema to RunReceiptEntry with accurate requiredActions vs completedActions
       const entries = state.recentRunReceipts.map(r => {
         const matchedForecast = state.recentForecastOutputs?.find(f => f.id === r.forecastOutputId);
-        const forecastOutputJson = (matchedForecast?.outputJson || {}) as any;
+        const forecastOutputJson = (matchedForecast?.outputJson || {}) as {
+          requiredActions?: string[];
+          actionPolicy?: { requiredActions?: string[] };
+        };
         const forecastRequired: string[] | undefined =
           Array.isArray(forecastOutputJson.requiredActions) && forecastOutputJson.requiredActions.length > 0
             ? forecastOutputJson.requiredActions
@@ -823,8 +870,10 @@ export async function ContextTensorBuilderNode(state: VibeFortuneAgentState): Pr
   const currentAge = nowYear - birthYear + 1;
   const currentMajorLuckCycle = state.majorLuck?.cycles.find(c => currentAge >= c.startAge && currentAge < c.startAge + 10)?.ganzhi || "";
 
-  // Calculate Vibe Sync Score
-  if (state.vibeCheckIn && state.chart) {
+  const isPriorMasked = state.input?.priorMaskArm === "masked";
+
+  // Calculate Vibe Sync Score (skip chart prior alignment when H-F1 arm is masked)
+  if (!isPriorMasked && state.vibeCheckIn && state.chart) {
     try {
       const syncResult = calculateVibeSyncScore(
         state.vibeCheckIn,
@@ -872,12 +921,14 @@ export async function ContextTensorBuilderNode(state: VibeFortuneAgentState): Pr
     riskAxis,
     intentAxis,
     evidenceAxis,
-    temporalAxis: {
-      majorLuck: currentMajorLuckCycle,
-      annualLuck: state.annualLuck?.pillar.label,
-      monthlyLuck: state.monthlyLuck?.pillar.label,
-      dailyLuck: state.dailyLuck?.pillar.label,
-    },
+    temporalAxis: isPriorMasked
+      ? {}
+      : {
+          majorLuck: currentMajorLuckCycle,
+          annualLuck: state.annualLuck?.pillar.label,
+          monthlyLuck: state.monthlyLuck?.pillar.label,
+          dailyLuck: state.dailyLuck?.pillar.label,
+        },
     channelAxis,
     ...(executionHistorySummary ? { executionHistorySummary } : {}),
     createdAt: new Date().toISOString(),
@@ -1001,14 +1052,39 @@ export async function ConceptCanonicalizerNode(state: VibeFortuneAgentState): Pr
     evidenceGaps.push("small_warmth_signal_check");
     conversionGaps.push("short_message_conversion");
   } else if (focus === "health_recovery") {
-    active.push("sleep_protection", "silent_walk");
+    active.push("sleep_protection", "silent_walk", "recovery");
+    if (energy <= 4 || (state.vibeCheckIn?.sleepHours ?? 7) <= 5) {
+      active.push("burnout_guard");
+    }
     boundaryGaps.push("overwork_cutoff");
     evidenceGaps.push("sleep_and_rest_log");
     conversionGaps.push("recovery_routine_lock");
+  } else if (focus === "learning_writing_research") {
+    active.push("evidence_target");
+    evidenceGaps.push("research_artifact_check");
+    boundaryGaps.push("scope_boundary_check");
+    conversionGaps.push("single_next_action_definition");
+  } else if (focus === "risk_legal_safety") {
+    active.push("delay_commit", "boundary");
+    evidenceGaps.push("contract_risk_checklist");
+    boundaryGaps.push("legal_boundary_check");
+    conversionGaps.push("review_deferral_action");
   } else {
     evidenceGaps.push("daily_execution_record");
     boundaryGaps.push("scope_boundary_check");
     conversionGaps.push("single_next_action_definition");
+  }
+
+  if (focus === "reputation_branding") {
+    active.push("overclaim", "evidence_target");
+  }
+  if (state.input?.forecastScope === "weekly") {
+    active.push("recomposition_goal", "evidence_target");
+    if (focus === "health_recovery") {
+      active.push("burnout_guard");
+    }
+  } else if (state.input?.forecastScope === "monthly") {
+    active.push("boundary_policy", "evidence_target");
   }
 
   if (arousal >= 7 && energy <= 4) {
@@ -1199,8 +1275,8 @@ export async function RiskVectorizerNode(state: VibeFortuneAgentState): Promise<
     missedOpportunity,
   };
   const sortedRisks = Object.entries(riskMap).sort(([, a], [, b]) => b - a);
-  const primaryRisk = (sortedRisks[0]?.[0] || "overextension") as any;
-  const secondaryRisk = (sortedRisks[1]?.[0] || "scopeLeak") as any;
+  const primaryRisk = (sortedRisks[0]?.[0] || "overextension") as RiskVector["primaryRisk"];
+  const secondaryRisk = (sortedRisks[1]?.[0] || "scopeLeak") as RiskVector["secondaryRisk"];
 
   const riskVector = {
     id: crypto.randomUUID(),
@@ -1262,7 +1338,17 @@ const HIERARCHY_TO_POLICY_MODE: Record<string, "Recovery" | "Cleanup" | "Consoli
 export async function OperatorExecutorNode(state: VibeFortuneAgentState): Promise<Partial<VibeFortuneAgentState>> {
   const history = [...(state.runtime?.nodeHistory || []), "OperatorExecutorNode"];
   const rules = tcoPackLoader.loadOperatorRules();
-  const matched: any[] = [];
+  const matched: Array<{
+    operatorId?: string;
+    operator?: string;
+    priority: number;
+    mode: "Expansion" | "Consolidation" | "Cleanup" | "Recovery";
+    warmthVsCompetence: "Warmth" | "Competence" | "Balanced";
+    requiredActions: string[];
+    forbiddenActions: string[];
+    deferredActions: string[];
+    boundaryNotes: string[];
+  }> = [];
 
   const activeDomains = Array.from(
     new Set([
@@ -1280,7 +1366,7 @@ export async function OperatorExecutorNode(state: VibeFortuneAgentState): Promis
     focus: 5,
     socialLoad: 5,
   };
-  const rv = (state.riskVector || {}) as Record<string, any>;
+  const rv = (state.riskVector || {}) as Record<string, unknown>;
 
   const getRiskVal = (k: string): number => {
     if (typeof rv[k] === "number") return rv[k];
@@ -1362,7 +1448,7 @@ export async function OperatorExecutorNode(state: VibeFortuneAgentState): Promis
         mode: HIERARCHY_TO_POLICY_MODE[rawPolicyMode] || "Consolidation",
         warmthVsCompetence:
           rule.output_policy?.warmthVsCompetence ||
-          (rule.output?.warmth_vs_competence as any) ||
+          (rule.output?.warmth_vs_competence as "Warmth" | "Competence" | "Balanced" | undefined) ||
           "Balanced",
         requiredActions:
           rule.output_policy?.requiredActions ||
@@ -1431,7 +1517,16 @@ export async function OperatorExecutorNode(state: VibeFortuneAgentState): Promis
 // 12. PolicyBinderNode
 export async function PolicyBinderNode(state: VibeFortuneAgentState): Promise<Partial<VibeFortuneAgentState>> {
   const history = [...(state.runtime?.nodeHistory || []), "PolicyBinderNode"];
-  const outputs = [...(state.operatorOutputs || [])] as any[];
+  const outputs = [...(state.operatorOutputs || [])] as Array<{
+    operator?: string;
+    mode?: string;
+    priority?: number;
+    warmthVsCompetence?: "Warmth" | "Competence" | "Balanced";
+    requiredActions?: string[];
+    forbiddenActions?: string[];
+    deferredActions?: string[];
+    boundaryNotes?: string[];
+  }>;
 
   // Sort by priority descending first, then by 6-level hierarchy rank:
   // Safety > BoundaryLock > DelayCommit > ReduceScope > Consolidate > Expand
@@ -1477,6 +1572,39 @@ export async function PolicyBinderNode(state: VibeFortuneAgentState): Promise<Pa
   let resolvedMode: "Expansion" | "Consolidation" | "Cleanup" | "Recovery" =
     HIERARCHY_TO_POLICY_MODE[topOutput?.mode || topOutput?.operator || "Consolidation"] || "Consolidation";
 
+  if (state.input?.forecastScope === "daily") {
+    const vEnergy = state.vibeCheckIn?.energy ?? state.estimatedVibe?.energy ?? 5;
+    const vArousal = state.vibeCheckIn?.arousal ?? state.estimatedVibe?.arousal ?? 5;
+    const vValence = state.vibeCheckIn?.valence ?? state.estimatedVibe?.valence ?? 5;
+    const vFocusScore = state.vibeCheckIn?.focus ?? state.estimatedVibe?.focus ?? 5;
+    const vSocial = state.vibeCheckIn?.socialLoad ?? state.estimatedVibe?.socialLoad ?? 5;
+    const vSleep = state.vibeCheckIn?.sleepHours ?? 7;
+    const curFocus = state.input?.currentFocus;
+
+    if (
+      vEnergy <= 3 ||
+      vSleep <= 4.5 ||
+      (curFocus === "relationship_love" && vSocial >= 7 && vValence <= 5)
+    ) {
+      resolvedMode = "Recovery";
+    } else if (
+      vArousal >= 8 &&
+      (curFocus === "business_finance" || curFocus === "risk_legal_safety")
+    ) {
+      resolvedMode = "Cleanup";
+    } else if (
+      vEnergy >= 8 &&
+      vFocusScore >= 8 &&
+      vValence >= 7 &&
+      vSocial <= 4 &&
+      !hasHighSafetyFlag
+    ) {
+      resolvedMode = "Expansion";
+    }
+  } else {
+    resolvedMode = "Consolidation";
+  }
+
   if (hasHighSafetyFlag && resolvedMode === "Expansion") {
     resolvedMode = "Cleanup";
   }
@@ -1518,6 +1646,7 @@ const DomainForecastLLMSchema = z.object({
   headline: z.string().min(5),
   narrative: z.string().min(50),
   elementInfluence: z.enum(["wood", "fire", "earth", "metal", "water"]),
+  activatedConcepts: z.array(z.string()).default([]),
   riskLevel: z.enum(["low", "medium", "high"]),
   policyMode: z.enum(["Expansion", "Consolidation", "Cleanup", "Recovery"]),
   requiredActions: z.array(z.string()).default([]),
@@ -1588,15 +1717,31 @@ function buildDefaultReflectionQuestion(primaryRisk?: string, focus?: string): s
   return `오늘 ${focus || "핵심 영역"}에서 반드시 완수할 행동 1가지와 과감히 보류할 결정 1가지는 무엇인가요?`;
 }
 
+function normalizeElementKey(raw?: string): "wood" | "fire" | "earth" | "metal" | "water" {
+  const val = (raw || "").trim().toLowerCase();
+  if (val === "wood" || val === "목" || val === "木") return "wood";
+  if (val === "fire" || val === "화" || val === "火") return "fire";
+  if (val === "earth" || val === "토" || val === "土") return "earth";
+  if (val === "metal" || val === "금" || val === "金") return "metal";
+  if (val === "water" || val === "수" || val === "水") return "water";
+  return "earth";
+}
+
 function buildDefaultDomainForecasts(state: VibeFortuneAgentState) {
   const dayStem = state.chart?.dayMaster?.stem || "丙";
+  const dayElement = normalizeElementKey(state.chart?.dayMaster?.element);
   const dailyLabel = state.dailyLuck?.pillar?.label || "甲子";
   const energy = state.vibeCheckIn?.energy ?? 6;
   const focusScore = state.vibeCheckIn?.focus ?? 6;
   const baseScore = Math.min(95, Math.max(55, Math.round((energy + focusScore) * 4.5 + 30)));
   const baseGrade = baseScore >= 85 ? "S" : baseScore >= 75 ? "A" : baseScore >= 65 ? "B" : "C";
+  const policyMode = state.actionPolicy?.mode || "Consolidation";
+  const activatedConcepts =
+    state.conceptState?.activeConcepts && state.conceptState.activeConcepts.length > 0
+      ? state.conceptState.activeConcepts.slice(0, 3)
+      : [state.conceptState?.coreConceptState || "tco.baseline"];
 
-  return [
+  const rawItems = [
     {
       domain: "business_finance" as const,
       domainLabel: "사업·재무",
@@ -1608,6 +1753,8 @@ function buildDefaultDomainForecasts(state: VibeFortuneAgentState) {
       dontAction: "충동적 대규모 지출이나 검증되지 않은 신규 약정 체결",
       manseBasis: `일간 ${dayStem} · 일운 ${dailyLabel}`,
       bestTimeWindow: "09:00–11:30",
+      elementInfluence: dayElement,
+      riskLevel: (state.riskVector?.overextension ?? 0.4) >= 0.65 ? ("high" as const) : ("medium" as const),
     },
     {
       domain: "relationship_love" as const,
@@ -1620,6 +1767,8 @@ function buildDefaultDomainForecasts(state: VibeFortuneAgentState) {
       dontAction: "상대의 의도를 단정하거나 심리적 압박을 주는 대화",
       manseBasis: `일간 ${dayStem} · 일운 ${dailyLabel}`,
       bestTimeWindow: "13:00–15:00",
+      elementInfluence: dayElement,
+      riskLevel: (state.riskVector?.relationshipDryness ?? 0.35) >= 0.65 ? ("high" as const) : ("low" as const),
     },
     {
       domain: "health_recovery" as const,
@@ -1632,6 +1781,8 @@ function buildDefaultDomainForecasts(state: VibeFortuneAgentState) {
       dontAction: "야간 과로 및 수면 시간을 깎는 무리한 일정 소화",
       manseBasis: `일간 ${dayStem} · 용신 ${state.chart?.dayMaster?.yongSin || "water"}`,
       bestTimeWindow: "21:00–23:00",
+      elementInfluence: normalizeElementKey(state.chart?.dayMaster?.yongSin || "water"),
+      riskLevel: energy <= 4 ? ("high" as const) : energy <= 6 ? ("medium" as const) : ("low" as const),
     },
     {
       domain: "learning_writing_research" as const,
@@ -1644,6 +1795,8 @@ function buildDefaultDomainForecasts(state: VibeFortuneAgentState) {
       dontAction: "목적 없는 멀티태스킹과 끝없는 탭 열어두기",
       manseBasis: `일간 ${dayStem} · 일운 ${dailyLabel}`,
       bestTimeWindow: "10:00–12:00",
+      elementInfluence: dayElement,
+      riskLevel: focusScore <= 4 ? ("medium" as const) : ("low" as const),
     },
     {
       domain: "reputation_branding" as const,
@@ -1656,6 +1809,8 @@ function buildDefaultDomainForecasts(state: VibeFortuneAgentState) {
       dontAction: "근거가 확정되지 않은 성과의 성급한 외부 공표",
       manseBasis: `일간 ${dayStem} · 일운 ${dailyLabel}`,
       bestTimeWindow: "14:00–16:00",
+      elementInfluence: dayElement,
+      riskLevel: (state.riskVector?.overclaim ?? 0.35) >= 0.65 ? ("high" as const) : ("low" as const),
     },
     {
       domain: "risk_legal_safety" as const,
@@ -1668,8 +1823,19 @@ function buildDefaultDomainForecasts(state: VibeFortuneAgentState) {
       dontAction: "세부 조항 확인 없는 구두 합의나 즉석 서명",
       manseBasis: `일간 ${dayStem} · 리스크 ${state.riskVector?.primaryRisk || "overextension"}`,
       bestTimeWindow: "15:00–17:00",
+      elementInfluence: "metal" as const,
+      riskLevel: (state.riskVector?.legalSafetyRisk ?? 0.3) >= 0.65 ? ("high" as const) : ("medium" as const),
     },
   ];
+
+  return rawItems.map((item) => ({
+    ...item,
+    narrative: `${item.insight} (${item.manseBasis} · 권장 실행 시간대 ${item.bestTimeWindow})`,
+    policyMode,
+    requiredActions: [item.doAction],
+    forbiddenActions: [item.dontAction],
+    activatedConcepts,
+  }));
 }
 
 export async function ForecastWriterNode(state: VibeFortuneAgentState): Promise<Partial<VibeFortuneAgentState>> {
@@ -1743,7 +1909,13 @@ ${bestTimeWindows.map(w => `- **${w.window}** (${w.mode}): ${w.focus}`).join("\n
 
   try {
     const systemPrompt = loadPrompt("system");
-    const forecastPrompt = loadPrompt("forecast_writer");
+    const scopePromptName =
+      scope === "weekly"
+        ? "weekly_forecast_writer"
+        : scope === "monthly"
+          ? "monthly_forecast_writer"
+          : "forecast_writer";
+    const forecastPrompt = loadPrompt(scopePromptName) || loadPrompt("forecast_writer");
 
     // --- TCO Pack Context (domain knowledge injection) ---
     let tcoPackContext = "";
@@ -1757,12 +1929,21 @@ ${bestTimeWindows.map(w => `- **${w.window}** (${w.mode}): ${w.focus}`).join("\n
     let ragContextStr = "";
     try {
       const ragCtx = buildRAGContext({
-        recentForecasts: state.recentForecastOutputs || (state as any).recentForecasts || [],
+        recentForecasts: state.recentForecastOutputs || (state as { recentForecasts?: ForecastOutput[] }).recentForecasts || [],
         recentVibes: state.recentVibes || [],
-        recentReceipts: state.recentRunReceipts || (state as any).recentReceipts || [],
+        recentReceipts: state.recentRunReceipts || (state as { recentReceipts?: VibeFortuneAgentState["recentRunReceipts"] }).recentReceipts || [],
         chart: state.chart,
+        currentVibe: state.vibeCheckIn,
+        riskVector: state.riskVector as unknown as Parameters<typeof buildRAGContext>[0]["riskVector"],
+        policyMode,
+        currentFocus: focus,
+        divineKillers: state.chart ? analyzeDivineKillers(state.chart) : [],
       });
       ragContextStr = formatRAGContextForPrompt(ragCtx);
+      if (ragCtx.b2lClassicalGrounding) {
+        (fallbackOutputJson as Record<string, unknown>).b2lClassicalGrounding = ragCtx.b2lClassicalGrounding;
+        outputJson.b2lClassicalGrounding = ragCtx.b2lClassicalGrounding;
+      }
     } catch (err) {
       console.warn("[ForecastWriterNode] RAG context build failed:", err);
     }
@@ -1822,6 +2003,11 @@ ${bestTimeWindows.map(w => `- **${w.window}** (${w.mode}): ${w.focus}`).join("\n
       `Boundary Notes: ${state.actionPolicy?.boundaryNotes?.join("; ") || "none"}`,
       `Review Questions: ${state.actionPolicy?.reviewQuestions?.join("; ") || "none"}`,
       "",
+      "--- Personal Context (User Career / Goals / Lifestyle) ---",
+      ...(state.personalContext && Object.keys(state.personalContext).length > 0
+        ? [JSON.stringify(state.personalContext, null, 2)]
+        : ["none"]),
+      "",
       "--- Safety Flags ---",
       state.safetyFlags?.length ? state.safetyFlags.map(f => `[${f.type}] ${f.message}`).join("\n") : "none",
       "",
@@ -1861,7 +2047,15 @@ ${bestTimeWindows.map(w => `- **${w.window}** (${w.mode}): ${w.focus}`).join("\n
       vibeSummary: llmResult.vibeSummary || fallbackOutputJson.vibeSummary,
       domainForecasts:
         Array.isArray(llmResult.domainForecasts) && llmResult.domainForecasts.length > 0
-          ? llmResult.domainForecasts
+          ? llmResult.domainForecasts.map((df) => ({
+              ...df,
+              activatedConcepts:
+                Array.isArray(df.activatedConcepts) && df.activatedConcepts.length > 0
+                  ? df.activatedConcepts
+                  : (state.conceptState?.activeConcepts || []).slice(0, 3),
+              requiredActions: Array.isArray(df.requiredActions) ? df.requiredActions : [],
+              forbiddenActions: Array.isArray(df.forbiddenActions) ? df.forbiddenActions : [],
+            }))
           : defaultDomainForecasts,
       reflectionQuestion: llmResult.reflectionQuestion || defaultReflectionQuestion,
     };
@@ -1950,7 +2144,7 @@ ${bestTimeWindows.map(w => `- **${w.window}** (${w.mode}): ${w.focus}`).join("\n
     id: crypto.randomUUID(),
     userId: state.userId,
     forecastRequestId: state.requestId,
-    mode: scope as any,
+    mode: scope,
     outputJson,
     outputMarkdown,
     grade: "A",
@@ -1992,10 +2186,10 @@ export async function VibeTuneRewriterNode(state: VibeFortuneAgentState): Promis
     // Apply RLHF modifications
     if (state.rlhfBias) {
       if (state.rlhfBias.intensity_offset !== 0) {
-        profile.intensityLevel = Math.min(3, Math.max(1, profile.intensityLevel + state.rlhfBias.intensity_offset)) as any;
+        profile.intensityLevel = Math.min(3, Math.max(1, profile.intensityLevel + state.rlhfBias.intensity_offset)) as 1 | 2 | 3;
       }
       if (state.rlhfBias.tone_preference) {
-        profile.toneMode = state.rlhfBias.tone_preference as any;
+        profile.toneMode = state.rlhfBias.tone_preference as typeof profile.toneMode;
       }
     }
     
@@ -2008,7 +2202,7 @@ export async function VibeTuneRewriterNode(state: VibeFortuneAgentState): Promis
     );
 
     return {
-      draftOutput: rewritten as any,
+      draftOutput: rewritten as unknown as VibeFortuneAgentState["draftOutput"],
       runtime: { ...state.runtime, nodeHistory: history },
     };
   } catch (err) {
@@ -2023,7 +2217,7 @@ export async function VibeTuneRewriterNode(state: VibeFortuneAgentState): Promis
 export async function SafetyBoundaryReviewerNode(state: VibeFortuneAgentState): Promise<Partial<VibeFortuneAgentState>> {
   const history = [...(state.runtime?.nodeHistory || []), "SafetyBoundaryReviewerNode"];
   const safetyFlags = [...(state.safetyFlags || [])];
-  const draft = state.draftOutput as any;
+  const draft = state.draftOutput as (ForecastOutput & { outputJson?: Record<string, unknown> }) | undefined;
   const finalOutput = draft
     ? {
         ...draft,
@@ -2083,8 +2277,40 @@ export async function SafetyBoundaryReviewerNode(state: VibeFortuneAgentState): 
     finalOutput.outputMarkdown += `\n\n--- \n*본 행동 정책은 명리학적 조언과 자가 기록한 바이브 상태에 근거한 가이드라인이며, 중요한 의사결정 시 전문가와 상담을 추천합니다.*`;
   }
 
+  // Deterministic AutoGrade calculation (S/A/B/C/D) replacing static "A"
+  let qualityScore = 90;
+  const reqCount = state.actionPolicy?.requiredActions?.length ?? 0;
+  const domainForecastCount = Array.isArray(finalOutput?.outputJson?.domainForecasts)
+    ? finalOutput.outputJson.domainForecasts.length
+    : 0;
+  const mdLen = typeof finalOutput?.outputMarkdown === "string" ? finalOutput.outputMarkdown.length : 0;
+
+  if (reqCount >= 2 && domainForecastCount >= 6) qualityScore += 6;
+  if (reqCount === 0 || mdLen < 80) qualityScore -= 20;
+
+  const rewriteFlags = safetyFlags.filter((f: { type: string }) =>
+    ["deterministic_prediction", "fear_amplification", "overclaim"].includes(f.type)
+  );
+  qualityScore -= rewriteFlags.length * 15;
+
+  const criticalFlags = safetyFlags.filter(
+    (f: { severity?: string; action?: string }) => f.severity === "critical" || f.action === "blocked"
+  );
+  if (criticalFlags.length > 0) qualityScore -= 40;
+
+  const autoGrade: "S" | "A" | "B" | "C" | "D" =
+    qualityScore >= 95 ? "S" : qualityScore >= 82 ? "A" : qualityScore >= 70 ? "B" : qualityScore >= 55 ? "C" : "D";
+
+  if (finalOutput) {
+    finalOutput.grade = autoGrade;
+    if (finalOutput.outputJson && typeof finalOutput.outputJson === "object") {
+      finalOutput.outputJson.grade = autoGrade;
+    }
+  }
+
   return {
     finalOutput,
+    autoGrade,
     safetyFlags,
     runtime: {
       ...state.runtime,
@@ -2242,8 +2468,9 @@ export async function FinalResponseNode(state: VibeFortuneAgentState): Promise<P
   const richOutput: Record<string, unknown> = {};
 
   // VibePrescription generated by VibePrescriptionNode or deterministic fallback
-  if ((state as any).vibePrescription) {
-    richOutput.vibePrescription = (state as any).vibePrescription;
+  const vpState = state as { vibePrescription?: unknown };
+  if (vpState.vibePrescription) {
+    richOutput.vibePrescription = vpState.vibePrescription;
   } else if (state.chart) {
     richOutput.vibePrescription = generateVibePrescription(state.chart, state.vibeCheckIn);
   }
@@ -2259,7 +2486,11 @@ export async function FinalResponseNode(state: VibeFortuneAgentState): Promise<P
   }
 
   // Rich fields from ForecastWriter LLM output
-  const outputJson = (state.finalOutput?.outputJson || (state.draftOutput as any)?.outputJson) as any;
+  const outputJson = (state.finalOutput?.outputJson || (state.draftOutput as { outputJson?: Record<string, unknown> } | undefined)?.outputJson) as {
+    structuralPriorSummary?: string;
+    vibeSummary?: string;
+    domainForecasts?: unknown[];
+  } | undefined;
   if (outputJson) {
     if (outputJson.structuralPriorSummary) richOutput.structuralPriorSummary = outputJson.structuralPriorSummary;
     if (outputJson.vibeSummary) richOutput.vibeSummary = outputJson.vibeSummary;
@@ -2267,7 +2498,7 @@ export async function FinalResponseNode(state: VibeFortuneAgentState): Promise<P
   }
 
   return {
-    richOutput: richOutput as any,
+    richOutput: richOutput as unknown as VibeFortuneAgentState["richOutput"],
     runtime: {
       ...state.runtime,
       nodeHistory: history,
@@ -2369,7 +2600,17 @@ const app = workflowBuilder.compile();
 /**
  * LangGraph 기반 에이전트 워크플로 실행 함수
  */
-export async function runAgentWorkflow(initialState: VibeFortuneAgentState): Promise<VibeFortuneAgentState> {
+export async function runAgentWorkflow(
+  initialState: VibeFortuneAgentState,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  options?: { supabase?: SupabaseClient<any, any, any> }
+): Promise<VibeFortuneAgentState> {
+  if (options?.supabase) {
+    return runWithUserDbClient(options.supabase, async () => {
+      const result = await app.invoke({ state: initialState });
+      return result.state;
+    });
+  }
   const result = await app.invoke({ state: initialState });
   return result.state;
 }

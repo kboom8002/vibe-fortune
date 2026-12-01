@@ -8,6 +8,7 @@ import { ForecastOutputSchema, DailyForecastOutputSchema, VibePrescriptionSchema
 import { RunReceiptSchema } from "./run-receipt.schema";
 import { SafetyFlagSchema, AgentWarningSchema } from "./agent-state.schema";
 import { PersonalContextSchema } from "./personal-context.schema";
+import { AXIS_SCHEMA_VERSION_REGEX } from "./person-state.schema";
 
 // POST /api/profile/birth
 export const BirthProfileRequestSchema = z.object({
@@ -40,6 +41,8 @@ export const VibeCheckinRequestSchema = z.object({
   socialLoad: z.number().min(0).max(10),
   sleepHours: z.number().min(0).max(24).optional(),
   oneLineEvent: z.string().max(500).optional(),
+  axisSchemaVersion: z.string().regex(AXIS_SCHEMA_VERSION_REGEX).optional(),
+  formVersion: z.string().min(1).default("1.0").optional(),
 });
 
 export const VibeCheckinResponseSchema = z.object({

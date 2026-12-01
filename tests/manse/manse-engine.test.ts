@@ -178,7 +178,7 @@ describe("Manse Engine Tests", () => {
         const chart = calculateChart({
           birthDateTime: refCase.birthDateTime,
           timezone: refCase.timezone,
-          gender: (refCase.gender as any) || "unspecified",
+          gender: (refCase.gender as "male" | "female" | "other" | "unspecified") || "unspecified",
           policy: DEFAULT_MANSE_POLICY,
         });
 

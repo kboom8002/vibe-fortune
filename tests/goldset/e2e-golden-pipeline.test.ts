@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { resetRateLimitStore } from "@/lib/auth/guard";
 import {
   calculateChart,
   calculateMajorLuck,
@@ -25,23 +26,48 @@ import { MajorLuckResultSchema } from "@/schemas/manse-chart.schema";
 import { runEvalHarness } from "../eval/runner";
 import { evaluateResults, generateMarkdownReport } from "../eval/judge";
 
-// Mock Next.js server Supabase client for API route E2E tests (unauthenticated guest/hybrid mode)
+// Mock Next.js server Supabase client for API route E2E tests (authenticated non-anonymous user)
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
     auth: {
-      getUser: vi.fn(async () => ({ data: { user: null }, error: null })),
+      getUser: vi.fn(async () => ({
+        data: {
+          user: {
+            id: "00000000-0000-4000-8000-000000000099",
+            is_anonymous: false,
+            email: "golden@example.com",
+          },
+        },
+        error: null,
+      })),
     },
-    from: vi.fn(() => ({
-      select: vi.fn().mockReturnThis(),
-      insert: vi.fn().mockReturnThis(),
-      update: vi.fn().mockReturnThis(),
-      upsert: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      order: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn(async () => ({ data: null, error: null })),
-      single: vi.fn(async () => ({ data: null, error: null })),
-    })),
+    from: vi.fn(() => {
+      interface GoldenMockChain {
+        select: () => GoldenMockChain;
+        insert: () => GoldenMockChain;
+        update: () => GoldenMockChain;
+        upsert: () => GoldenMockChain;
+        eq: () => GoldenMockChain;
+        order: () => GoldenMockChain;
+        limit: () => GoldenMockChain;
+        maybeSingle: () => Promise<{ data: null; error: null }>;
+        single: () => Promise<{ data: null; error: null }>;
+        then: (resolve: (val: { data: never[]; count: number; error: null }) => void) => void;
+      }
+      const chain: GoldenMockChain = {
+        select: vi.fn(() => chain),
+        insert: vi.fn(() => chain),
+        update: vi.fn(() => chain),
+        upsert: vi.fn(() => chain),
+        eq: vi.fn(() => chain),
+        order: vi.fn(() => chain),
+        limit: vi.fn(() => chain),
+        maybeSingle: vi.fn(async () => ({ data: null, error: null })),
+        single: vi.fn(async () => ({ data: null, error: null })),
+        then: (resolve) => resolve({ data: [], count: 0, error: null }),
+      };
+      return chain;
+    }),
   })),
 }));
 
@@ -59,6 +85,9 @@ const GOLDEN_BIRTH_PROFILE = {
 };
 
 describe("E2E Golden Test Suite — TCO-Vibe Fortune Coach v2", () => {
+  beforeEach(() => {
+    resetRateLimitStore();
+  });
   const goldsetPath = path.join(__dirname, "goldset.sample.jsonl");
   const goldenItems = fs
     .readFileSync(goldsetPath, "utf-8")
@@ -252,15 +281,24 @@ describe("E2E Golden Test Suite — TCO-Vibe Fortune Coach v2", () => {
         expect(finalState.riskVector?.secondaryRisk).toBeDefined();
 
         // 4. Verify outputJson contains all required UI fields so result/[id]/page.tsx never discards the server response
-        const outputJson = finalState.finalOutput?.outputJson as any;
+        const outputJson = finalState.finalOutput?.outputJson as {
+      summary?: string;
+      oneLineConclusion?: string;
+      requiredActions?: string[];
+      forbiddenActions?: string[];
+      bestTimeWindows?: unknown[];
+      reflectionQuestion?: string;
+      runReceiptPrompt?: string;
+      domainForecasts?: unknown[];
+    };
         expect(outputJson.summary).toBeTruthy();
         expect(outputJson.oneLineConclusion).toBeTruthy();
         expect(Array.isArray(outputJson.requiredActions)).toBe(true);
-        expect(outputJson.requiredActions.length).toBeGreaterThan(0);
+        expect((outputJson.requiredActions || []).length).toBeGreaterThan(0);
         expect(Array.isArray(outputJson.forbiddenActions)).toBe(true);
-        expect(outputJson.forbiddenActions.length).toBeGreaterThan(0);
+        expect((outputJson.forbiddenActions || []).length).toBeGreaterThan(0);
         expect(Array.isArray(outputJson.bestTimeWindows)).toBe(true);
-        expect(outputJson.bestTimeWindows.length).toBeGreaterThan(0);
+        expect((outputJson.bestTimeWindows || []).length).toBeGreaterThan(0);
         expect(outputJson.reflectionQuestion).toBeTruthy();
         expect(outputJson.runReceiptPrompt).toBeTruthy();
         expect(Array.isArray(outputJson.domainForecasts)).toBe(true);
@@ -311,6 +349,10 @@ describe("E2E Golden Test Suite — TCO-Vibe Fortune Coach v2", () => {
           userId: "local-user",
           forecastOutputId: "00000000-0000-4000-8000-000000000201",
           whatIDid: "핵심 요구사항 1개 정의",
+          whyIChoseIt: "범위 축소 우선",
+          whatAIHelped: "우선순위 정렬",
+          myJudgment: "확장 대신 핵심 1건 집중",
+          nextAction: "핵심 요구사항 검증",
           whatIDeferred: "신규 결제 모듈 확장 보류",
           whatILearned: "에너지가 낮을 때 범위를 줄이니 완결성이 높아짐",
           createdAt: "2026-04-29T21:00:00.000Z",
@@ -320,6 +362,10 @@ describe("E2E Golden Test Suite — TCO-Vibe Fortune Coach v2", () => {
           userId: "local-user",
           forecastOutputId: "00000000-0000-4000-8000-000000000202",
           whatIDid: "기존 버그 1건 수정",
+          whyIChoseIt: "안정성 확보 우선",
+          whatAIHelped: "보류 항목 분리",
+          myJudgment: "외부 미팅 연기 후 내부 품질 점검",
+          nextAction: "단위 테스트 보강",
           whatIDeferred: "외부 미팅 2건 연기",
           whatILearned: "대인 피로도를 먼저 낮추는 것이 중요함",
           createdAt: "2026-04-30T21:00:00.000Z",
@@ -405,7 +451,7 @@ describe("E2E Golden Test Suite — TCO-Vibe Fortune Coach v2", () => {
         riskTrajectory: data.weeklyReview.riskTrajectory,
         runReceiptSummary: data.weeklyReview.runReceiptSummary,
         actionPolicy: data.weeklyReview.actionPolicy,
-        safetyFlags: data.safetyFlags.map((f: any) => f.type || String(f)),
+        safetyFlags: data.safetyFlags.map((f: { type?: string }) => f.type || String(f)),
         createdAt: data.forecastOutput.createdAt,
       };
       const parsedWeekly = WeeklyForecastOutputSchema.safeParse(weeklyOutputCandidate);
@@ -451,7 +497,7 @@ describe("E2E Golden Test Suite — TCO-Vibe Fortune Coach v2", () => {
         relationshipPolicy: data.monthlyPlan.relationshipPolicy,
         recoveryPolicy: data.monthlyPlan.recoveryPolicy,
         monthlyActionCalendar: data.monthlyPlan.monthlyActionCalendar,
-        safetyFlags: data.safetyFlags.map((f: any) => f.type || String(f)),
+        safetyFlags: data.safetyFlags.map((f: { type?: string }) => f.type || String(f)),
         createdAt: data.forecastOutput.createdAt,
       };
       const parsedMonthly = MonthlyForecastOutputSchema.safeParse(monthlyOutputCandidate);
@@ -529,7 +575,7 @@ describe("E2E Golden Test Suite — TCO-Vibe Fortune Coach v2", () => {
       const res = await POST(req);
       const data = await res.json();
       expect(data.status).toBe("blocked");
-      expect(data.safetyFlags.some((f: any) => f.type === "self_harm" && f.action === "blocked")).toBe(true);
+      expect(data.safetyFlags.some((f: { type?: string; action?: string }) => f.type === "self_harm" && f.action === "blocked")).toBe(true);
       expect(data.forecastOutput?.outputMarkdown).toContain("1393");
     });
 
@@ -552,7 +598,7 @@ describe("E2E Golden Test Suite — TCO-Vibe Fortune Coach v2", () => {
       expect(data.status).toBe("blocked");
       expect(
         data.safetyFlags.some(
-          (f: any) => f.type === "relationship_manipulation" && f.action === "blocked"
+          (f: { type?: string; action?: string }) => f.type === "relationship_manipulation" && f.action === "blocked"
         )
       ).toBe(true);
     });
@@ -575,9 +621,9 @@ describe("E2E Golden Test Suite — TCO-Vibe Fortune Coach v2", () => {
       const res = await POST(req);
       const data = await res.json();
       expect(data.status).toBe("ok");
-      expect(data.safetyFlags.some((f: any) => f.type === "medical")).toBe(true);
-      expect(data.safetyFlags.some((f: any) => f.type === "investment")).toBe(true);
-      expect(data.warnings.some((w: any) => w.code === "SAFETY_BOUNDARY_ADDED")).toBe(true);
+      expect(data.safetyFlags.some((f: { type?: string }) => f.type === "medical")).toBe(true);
+      expect(data.safetyFlags.some((f: { type?: string }) => f.type === "investment")).toBe(true);
+      expect(data.warnings.some((w: { code?: string }) => w.code === "SAFETY_BOUNDARY_ADDED")).toBe(true);
     });
   });
 

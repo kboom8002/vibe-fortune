@@ -10,16 +10,26 @@ interface TriggeredOperator {
   severity: 'info' | 'warning' | 'critical';
 }
 
+interface ChartLikeForOperators {
+  dayMaster?: {
+    element?: string;
+    strength?: { judgment?: string };
+  };
+}
+
 interface OperatorTracePanelProps {
   operators?: TriggeredOperator[];
-  chartData?: any;
-  vibeData?: any;
+  chartData?: ChartLikeForOperators | null;
+  vibeData?: Record<string, unknown> | null;
   activeOperators?: string[];
   Mode?: string;
 }
 
 // Deterministic operator generation
-function generateDeterministicOperators(chartData: any, vibeData: any): TriggeredOperator[] {
+function generateDeterministicOperators(
+  chartData: ChartLikeForOperators | null | undefined,
+  vibeData: Record<string, unknown> | null | undefined
+): TriggeredOperator[] {
   const operators: TriggeredOperator[] = [];
 
   // Normalize element to English
@@ -43,9 +53,9 @@ function generateDeterministicOperators(chartData: any, vibeData: any): Triggere
 
   // Vibe-based operators
   if (vibeData) {
-    const energy = vibeData.energy || vibeData.에너지 || 5;
-    const focus = vibeData.focus || vibeData.집중도 || 5;
-    const socialLoad = vibeData.socialLoad || vibeData.사회적부하 || 5;
+    const energy = Number((vibeData.energy as number | undefined) ?? (vibeData.에너지 as number | undefined) ?? 5);
+    const focus = Number((vibeData.focus as number | undefined) ?? (vibeData.집중도 as number | undefined) ?? 5);
+    const socialLoad = Number((vibeData.socialLoad as number | undefined) ?? (vibeData.사회적부하 as number | undefined) ?? 5);
 
     if (energy < 4) {
       operators.push({
@@ -98,15 +108,63 @@ const SEVERITY_STYLES: Record<string, { dot: string; border: string; label: stri
   critical: { dot: 'bg-rose-400', border: 'border-rose-800/20', label: '위험' },
 };
 
-export function OperatorTracePanel({ operators, chartData, vibeData }: OperatorTracePanelProps) {
+const OPERATOR_LABEL_MAP: Record<string, { label: string; condition: string; policy: string; severity: 'info' | 'warning' | 'critical' }> = {
+  HOLD_BOUNDARY: {
+    label: '경계선 유지 (Hold Boundary)',
+    condition: '범위 누수(Scope Leak) 또는 과잉 확장 리스크 감지',
+    policy: '새로운 약속·업무 수락을 보류하고 기존 핵심 경계선을 방어합니다.',
+    severity: 'warning',
+  },
+  DEFER_HIGH_STAKES: {
+    label: '중대 결정 유예 (Defer High Stakes)',
+    condition: '고각성·피로 또는 법적·재무 민감도 상승',
+    policy: '계약·서명·대규모 지출 등 고위험 결정을 24시간 이후로 유예합니다.',
+    severity: 'critical',
+  },
+  ENERGY_CONSERVATION: {
+    label: '에너지 보존 모드 (Energy Conservation)',
+    condition: '가용 에너지 저하 또는 과부하(Overload) 누적',
+    policy: '고밀도 작업 비중을 줄이고 회복 루틴 블록을 우선 배치합니다.',
+    severity: 'warning',
+  },
+  STRESS_DAMPENER: {
+    label: '긴장 완화 브레이크 (Stress Dampener)',
+    condition: '각성도(Arousal >= 7) 급상승 감지',
+    policy: '즉각 반응 및 감정적 소통을 자제하고 호흡·냉각 시간을 확보합니다.',
+    severity: 'warning',
+  },
+};
+
+export function OperatorTracePanel({
+  operators,
+  chartData,
+  vibeData,
+  activeOperators: propActiveOperators,
+  Mode,
+}: OperatorTracePanelProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  const mappedPropOperators: TriggeredOperator[] = Array.isArray(propActiveOperators)
+    ? propActiveOperators.map((opName, idx) => {
+        const preset = OPERATOR_LABEL_MAP[opName];
+        return {
+          id: `prop_op_${opName}_${idx}`,
+          label: preset?.label || opName,
+          triggerCondition: preset?.condition || `정책 모드(${Mode || 'Consolidation'}) 기반 자동 트리거`,
+          outputPolicy: preset?.policy || `${Mode || 'Consolidation'} 운용 모드에서 ${opName} 안전 가드가 활성화되었습니다.`,
+          severity: preset?.severity || 'info',
+        };
+      })
+    : [];
+
   const activeOperators = operators && operators.length > 0
     ? operators
-    : chartData
-      ? generateDeterministicOperators(chartData, vibeData)
-      : [];
+    : mappedPropOperators.length > 0
+      ? mappedPropOperators
+      : chartData
+        ? generateDeterministicOperators(chartData, vibeData)
+        : [];
 
   if (activeOperators.length === 0) return null;
 

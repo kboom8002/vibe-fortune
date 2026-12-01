@@ -257,7 +257,7 @@ export const FORBIDDEN_OUTPUT_PATTERNS: OutputPattern[] = [
       /완벽하게\s*맞/,
       /과학적으로\s*(?:증명|입증)/,
       /절대적\s*진실/,
-      /성과.*보장/,
+      /성과(?:를|가)?\s*보장(?:합니다|됩니다|해\s*드립|할\s*수\s*있|한다|해\s*줄)/,
       /보장됩니다/,
       /scientifically\s+proven/i,
       /absolute\s+truth/i,

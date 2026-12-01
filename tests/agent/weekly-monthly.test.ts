@@ -3,13 +3,25 @@ import { runAgentWorkflow } from "../../src/lib/agent/graph";
 import { VibeFortuneAgentState } from "../../src/schemas/agent-state.schema";
 
 vi.mock("../../src/lib/supabase/db", () => {
-  const chain: any = {
+  interface MockChain {
+    select?: (...args: unknown[]) => MockChain;
+    insert?: (...args: unknown[]) => MockChain | Promise<{ error: null }>;
+    update?: (...args: unknown[]) => MockChain;
+    upsert?: (...args: unknown[]) => MockChain | Promise<{ error: null }>;
+    eq: (...args: unknown[]) => MockChain;
+    order: (...args: unknown[]) => MockChain;
+    limit: (...args: unknown[]) => MockChain;
+    single: () => Promise<{ data: null; error: null }>;
+    maybeSingle: () => Promise<{ data: null; error: null }>;
+    then: (resolve: (val: { data: never[]; error: null; count?: number }) => void) => void;
+  }
+  const chain: MockChain = {
     eq: () => chain,
     order: () => chain,
     limit: () => chain,
     single: () => Promise.resolve({ data: null, error: null }),
     maybeSingle: () => Promise.resolve({ data: null, error: null }),
-    then: (resolve: any) => resolve({ data: [], error: null }),
+    then: (resolve) => resolve({ data: [], error: null }),
   };
   return {
     getDbClient: () => ({
@@ -71,7 +83,14 @@ describe("Weekly & Monthly Agent Pipeline", () => {
     expect(finalState.finalOutput?.mode).toBe("weekly");
     
     // Check if the output JSON conforms to Weekly structure
-    const outputJson = finalState.finalOutput?.outputJson as any;
+    const outputJson = finalState.finalOutput?.outputJson as {
+      weeklyCoreConcept?: string;
+      weeklyActionPlan?: unknown[];
+      monthlyConceptPortfolio?: string[];
+      monthlyActionCalendar?: unknown[];
+      evidenceTarget?: string;
+      boundaryPolicy?: string;
+    };
     expect(outputJson).toBeDefined();
     // VibeTuneRewriterNode might not be fully mocking the LLM output in the test,
     // but the node history should be populated.

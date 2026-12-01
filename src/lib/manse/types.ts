@@ -15,6 +15,7 @@ export type ChartResult = {
   userId: string;
   birthProfileId: string;
   birthDateTime: string;
+  timezone?: string;
   pillars: {
     year: Pillar;
     month: Pillar;
@@ -30,6 +31,10 @@ export type ChartResult = {
       judgment: "strong" | "weak" | "balanced";
     };
     yongSin?: string;
+    johuYongSin?: string;
+    sangSin?: string;
+    climateSeasonLabel?: string;
+    classicalAnchorUri?: string;
   };
   tenGods: Record<string, string>;
   hiddenStems: Record<string, string[]>;
@@ -54,6 +59,7 @@ export type ChartResult = {
 export type CalculateMajorLuckInput = {
   chart: ChartResult;
   gender: "male" | "female" | "other" | "unspecified";
+  timezone?: string;
   policy?: MansePolicy;
 };
 
@@ -91,6 +97,8 @@ export type MajorLuckResult = {
 
 export type CalculateAnnualLuckInput = {
   year: number;
+  month?: number; // 1~12 (when provided with day, enforces Lichun solar term boundary)
+  day?: number;   // 1~31
 };
 
 export type AnnualLuckResult = {

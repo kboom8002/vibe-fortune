@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Sparkles, AlertTriangle, CheckCircle2, ArrowRight, Clock, Play } from "lucide-react";
-import { calculateChart, checkChartConsistency } from "@/lib/manse";
+import { calculateChart, checkChartConsistency, formatLocalDateTimeWithIanaOffset } from "@/lib/manse";
 
 const PILLAR_LABELS: Record<string, string> = {
   year: "연주(年柱)",
@@ -54,7 +54,7 @@ export default function BirthProfileSetupPage() {
     mismatchedFields?: ("year" | "month" | "day" | "hour")[];
     canonicalSource: "calculated" | "user_provided";
     note?: string;
-    calculatedChart?: any;
+    calculatedChart?: { pillars: Record<"year" | "month" | "day" | "hour", { label: string }> };
   } | null>(null);
   const [selectedCanonicalSource, setSelectedCanonicalSource] = useState<"calculated" | "user_provided">("user_provided");
 
@@ -63,37 +63,44 @@ export default function BirthProfileSetupPage() {
 
   // Pre-fill existing profile if present
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("user-birth-profile");
-      if (stored) {
-        const p = JSON.parse(stored);
-        if (p.name) setName(p.name);
-        if (p.birthDate) {
-          setBirthDate(p.birthDate);
-        } else if (p.birthDateTime) {
-          setBirthDate(p.birthDateTime.slice(0, 10));
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const stored = localStorage.getItem("user-birth-profile");
+        if (stored) {
+          const p = JSON.parse(stored);
+          if (p.name) setName(p.name);
+          if (p.birthDate) {
+            setBirthDate(p.birthDate);
+          } else if (p.birthDateTime) {
+            setBirthDate(p.birthDateTime.slice(0, 10));
+          }
+          if (p.birthTime) {
+            setBirthTime(p.birthTime);
+          } else if (p.birthDateTime && p.birthDateTime.length >= 16) {
+            setBirthTime(p.birthDateTime.slice(11, 16));
+          }
+          if (p.gender) setGender(p.gender);
+          if (p.timezone) setTimezone(p.timezone);
+          if (p.birthLocation) setBirthLocation(p.birthLocation);
+          if (p.providedChart) {
+            setShowManualChart(true);
+            setProvidedChart({
+              yearPillar: p.providedChart.yearPillar || "",
+              monthPillar: p.providedChart.monthPillar || "",
+              dayPillar: p.providedChart.dayPillar || "",
+              hourPillar: p.providedChart.hourPillar || "",
+            });
+          }
         }
-        if (p.birthTime) {
-          setBirthTime(p.birthTime);
-        } else if (p.birthDateTime && p.birthDateTime.length >= 16) {
-          setBirthTime(p.birthDateTime.slice(11, 16));
-        }
-        if (p.gender) setGender(p.gender);
-        if (p.timezone) setTimezone(p.timezone);
-        if (p.birthLocation) setBirthLocation(p.birthLocation);
-        if (p.providedChart) {
-          setShowManualChart(true);
-          setProvidedChart({
-            yearPillar: p.providedChart.yearPillar || "",
-            monthPillar: p.providedChart.monthPillar || "",
-            dayPillar: p.providedChart.dayPillar || "",
-            hourPillar: p.providedChart.hourPillar || "",
-          });
-        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Live 4-Pillar Preview as user types birthDate / birthTime
@@ -101,9 +108,9 @@ export default function BirthProfileSetupPage() {
     if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return null;
     try {
       const effectiveTime = birthTimeUnknown || !birthTime ? "12:00:00" : `${birthTime}:00`;
-      const offsetStr = timezone === "UTC" ? "Z" : "+09:00";
+      const birthDateTimeStr = formatLocalDateTimeWithIanaOffset(birthDate, effectiveTime, timezone);
       return calculateChart({
-        birthDateTime: `${birthDate}T${effectiveTime}${offsetStr}`,
+        birthDateTime: birthDateTimeStr,
         timezone,
         gender,
       });
@@ -155,8 +162,7 @@ export default function BirthProfileSetupPage() {
 
       const effectiveBirthTime = birthTimeUnknown ? "" : birthTime;
       const timeStr = effectiveBirthTime ? `${effectiveBirthTime}:00` : "12:00:00";
-      const offsetStr = timezone === "UTC" ? "Z" : "+09:00";
-      const birthDateTimeStr = `${birthDate}T${timeStr}${offsetStr}`;
+      const birthDateTimeStr = formatLocalDateTimeWithIanaOffset(birthDate, timeStr, timezone);
       const birthDateTimeIso = new Date(birthDateTimeStr).toISOString();
 
       const hasManualChart =
@@ -189,7 +195,7 @@ export default function BirthProfileSetupPage() {
       }
 
       // 2. Call POST /api/profile/birth (graceful fallback if 401/offline in guest mode)
-      let savedProfile: any = {
+      let savedProfile: Record<string, unknown> = {
         id: crypto.randomUUID(),
         userId: "local-user",
         name,
@@ -227,7 +233,7 @@ export default function BirthProfileSetupPage() {
 
       // 3. Check chart consistency when providedChart is entered
       const consistency = checkChartConsistency(computedChart, cleanProvidedChart);
-      (computedChart as any).chartConsistency = consistency;
+      (computedChart as { chartConsistency?: unknown }).chartConsistency = consistency;
 
       // Save Birth Profile and Chart to localStorage
       localStorage.setItem("user-birth-profile", JSON.stringify(savedProfile));
@@ -245,8 +251,8 @@ export default function BirthProfileSetupPage() {
 
       // Redirect to Daily Loop!
       router.push("/app/daily");
-    } catch (err: any) {
-      setError(err.message || "프로필 설정 과정에서 오류가 발생했습니다.");
+    } catch (err: unknown) {
+      setError((err instanceof Error ? err.message : undefined) || "프로필 설정 과정에서 오류가 발생했습니다.");
     } finally {
       setLoading(false);
     }
@@ -446,7 +452,7 @@ export default function BirthProfileSetupPage() {
                     <button
                       key={option.value}
                       type="button"
-                      onClick={() => setGender(option.value as any)}
+                      onClick={() => setGender(option.value as "male" | "female" | "other" | "unspecified")}
                       className={`py-3 px-3 rounded-xl text-xs font-medium border transition-all ${
                         gender === option.value
                           ? "bg-indigo-600/20 border-indigo-500 text-indigo-300"

@@ -7,6 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Navbar } from "@/components/layout/Navbar";
 import { calculateChart } from "@/lib/manse";
+import { createClient } from "@/lib/supabase/client";
 import {
   ChevronDown,
   ChevronUp,
@@ -27,22 +28,57 @@ export default function Home() {
   const router = useRouter();
   const [showPrinciples, setShowPrinciples] = useState(false);
   const [hasProfile, setHasProfile] = useState(false);
+  const [startingTrial, setStartingTrial] = useState(false);
+  const [trialError, setTrialError] = useState("");
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("user-birth-profile");
-      if (stored) setHasProfile(true);
-    } catch {
-      // ignore
-    }
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const stored = localStorage.getItem("user-birth-profile");
+        if (stored) setHasProfile(true);
+      } catch {
+        // ignore
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handleInstantSampleStart = () => {
+  const ensureTrialUser = async () => {
+    const supabase = createClient();
+    const { data: userData } = await supabase.auth.getUser();
+    if (userData?.user) return userData.user;
+    const { data: anonData, error: anonError } = await supabase.auth.signInAnonymously();
+    if (anonError || !anonData?.user) {
+      throw new Error(anonError?.message || "익명 체험 세션을 생성하지 못했습니다.");
+    }
+    return anonData.user;
+  };
+
+  const handleStartOnboarding = async () => {
+    setStartingTrial(true);
+    setTrialError("");
     try {
+      await ensureTrialUser();
+      router.push(hasProfile ? "/app/daily" : "/app/onboarding/birth");
+    } catch {
+      setTrialError("무료 체험 세션을 시작할 수 없습니다. 회원가입 후 이용해 주세요.");
+      setStartingTrial(false);
+    }
+  };
+
+  const handleInstantSampleStart = async () => {
+    setStartingTrial(true);
+    setTrialError("");
+    try {
+      const activeUser = await ensureTrialUser();
       const sampleBirthDateTime = "1990-05-01T14:30:00+09:00";
       const sampleProfile = {
         id: "sample-profile-id",
-        userId: "local-user",
+        userId: activeUser.id,
         name: "샘플 체험자",
         birthDate: "1990-05-01",
         birthTime: "14:30",
@@ -58,10 +94,24 @@ export default function Home() {
       });
       localStorage.setItem("user-birth-profile", JSON.stringify(sampleProfile));
       localStorage.setItem("user-manse-chart", JSON.stringify(chart));
+
+      // Best-effort persist sample profile to Supabase under the anonymous RLS user
+      fetch("/api/profile/birth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: sampleProfile.name,
+          birthDateTime: sampleBirthDateTime,
+          timezone: "Asia/Seoul",
+          gender: "male",
+        }),
+      }).catch(() => {});
+
+      router.push("/app/daily");
     } catch {
-      // ignore
+      setTrialError("무료 1회 체험 세션을 시작할 수 없습니다. 회원가입 페이지에서 계정을 만들어 주세요.");
+      setStartingTrial(false);
     }
-    router.push("/app/daily");
   };
 
   return (
@@ -93,28 +143,31 @@ export default function Home() {
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-2">
-            <Link
-              href={hasProfile ? "/app/daily" : "/app/onboarding/birth"}
+            <button
+              type="button"
+              disabled={startingTrial}
+              onClick={handleStartOnboarding}
               className={cn(
                 buttonVariants({ size: "lg" }),
-                "w-full sm:w-auto bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white font-semibold shadow-lg shadow-indigo-500/20 border-0 transition-transform active:scale-[0.98] flex items-center justify-center gap-2 px-6"
+                "w-full sm:w-auto bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white font-semibold shadow-lg shadow-indigo-500/20 border-0 transition-transform active:scale-[0.98] flex items-center justify-center gap-2 px-6 disabled:opacity-60"
               )}
             >
               <span>오늘의 운영 보드 만들기</span>
               <ArrowRight className="w-4 h-4" />
-            </Link>
+            </button>
 
             {!hasProfile && (
               <button
                 type="button"
+                disabled={startingTrial}
                 onClick={handleInstantSampleStart}
                 className={cn(
                   buttonVariants({ variant: "outline", size: "lg" }),
-                  "w-full sm:w-auto border-emerald-500/40 bg-emerald-950/20 text-emerald-300 hover:bg-emerald-950/40 hover:text-emerald-200 hover:border-emerald-400/60 transition-all flex items-center justify-center gap-2"
+                  "w-full sm:w-auto border-emerald-500/40 bg-emerald-950/20 text-emerald-300 hover:bg-emerald-950/40 hover:text-emerald-200 hover:border-emerald-400/60 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
                 )}
               >
                 <Play className="w-4 h-4 fill-emerald-400 text-emerald-400" />
-                <span>3초 샘플 즉시 체험</span>
+                <span>{startingTrial ? "체험 준비 중..." : "3초 샘플 즉시 체험 (1회)"}</span>
               </button>
             )}
 
@@ -137,6 +190,14 @@ export default function Home() {
               {showPrinciples ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>
           </div>
+          {trialError && (
+            <p role="alert" className="text-xs text-rose-400">
+              {trialError}{" "}
+              <Link href="/auth/sign-up" className="underline text-indigo-300 hover:text-indigo-200">
+                회원가입으로 이동
+              </Link>
+            </p>
+          )}
         </div>
 
         {/* Interactive Example Daily Board Preview (08_UI_UX_SPEC §5.1) */}

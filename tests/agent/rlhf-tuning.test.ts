@@ -3,13 +3,25 @@ import { runAgentWorkflow } from "../../src/lib/agent/graph";
 import { VibeFortuneAgentState } from "../../src/schemas/agent-state.schema";
 
 vi.mock("../../src/lib/supabase/db", () => {
-  const chain: any = {
+  interface MockChain {
+    select?: (...args: unknown[]) => MockChain;
+    insert?: (...args: unknown[]) => MockChain | Promise<{ error: null }>;
+    update?: (...args: unknown[]) => MockChain;
+    upsert?: (...args: unknown[]) => MockChain | Promise<{ error: null }>;
+    eq: (...args: unknown[]) => MockChain;
+    order: (...args: unknown[]) => MockChain;
+    limit: (...args: unknown[]) => MockChain;
+    single: () => Promise<{ data: null; error: null }>;
+    maybeSingle: () => Promise<{ data: null; error: null }>;
+    then: (resolve: (val: { data: never[]; error: null; count?: number }) => void) => void;
+  }
+  const chain: MockChain = {
     eq: () => chain,
     order: () => chain,
     limit: () => chain,
     single: () => Promise.resolve({ data: null, error: null }),
     maybeSingle: () => Promise.resolve({ data: null, error: null }),
-    then: (resolve: any) => resolve({ data: [], error: null }),
+    then: (resolve) => resolve({ data: [], error: null }),
   };
   return {
     getDbClient: () => ({
