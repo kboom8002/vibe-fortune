@@ -45,7 +45,7 @@ describe("D3-01: 온보딩 → 프로필 → 데일리 흐름", () => {
     const birth = readFileSync("src/app/app/onboarding/birth/page.tsx", "utf-8");
     expect(birth).toContain("user-birth-profile");
     expect(birth).toContain("localStorage.setItem");
-    expect(birth).toContain("router.push");
+    expect(birth).toMatch(/window\.location\.assign|router\.push/);
   });
 });
 

@@ -7,6 +7,8 @@ import { checkInputSafety, checkOutputSafety } from "@/lib/safety";
 import { resolveActiveChatProviderConfig, resolveOpenAITemperature } from "@/lib/llm/provider";
 import { requireAuthenticatedUser } from "@/lib/auth/guard";
 
+export const maxDuration = 60;
+
 // ---------------------------------------------------------------------------
 // Element type & mappings (deterministic — no LLM)
 // ---------------------------------------------------------------------------

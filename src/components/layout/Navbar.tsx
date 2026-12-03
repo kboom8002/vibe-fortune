@@ -98,6 +98,7 @@ export function Navbar() {
             {profileName && (
               <Link
                 href="/app/onboarding/birth"
+                prefetch={false}
                 title="출생 프로필 수정"
                 className="hidden lg:inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full bg-zinc-900/80 border border-zinc-800 text-zinc-300 hover:border-indigo-500/40 hover:text-indigo-300 transition-colors"
               >
@@ -124,6 +125,7 @@ export function Navbar() {
                 <Link
                   key={link.href}
                   href={link.href}
+                  prefetch={false}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
                     "text-xs lg:text-sm font-medium transition-all py-1.5 px-2.5 lg:px-3 rounded-lg whitespace-nowrap",
@@ -162,6 +164,7 @@ export function Navbar() {
                 <Link
                   key={link.href}
                   href={link.href}
+                  prefetch={false}
                   aria-current={isActive ? "page" : undefined}
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
@@ -194,6 +197,7 @@ export function Navbar() {
             <Link
               key={item.href}
               href={item.href}
+              prefetch={false}
               aria-current={isActive ? "page" : undefined}
               className={cn(
                 "flex flex-col items-center justify-center gap-0.5 py-1 px-3 rounded-xl text-[10px] font-medium transition-colors",
@@ -209,6 +213,7 @@ export function Navbar() {
         })}
         <Link
           href="/app/settings"
+          prefetch={false}
           aria-current={pathname.startsWith("/app/settings") ? "page" : undefined}
           className={cn(
             "flex flex-col items-center justify-center gap-0.5 py-1 px-3 rounded-xl text-[10px] font-medium transition-colors",

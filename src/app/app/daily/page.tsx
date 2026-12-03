@@ -118,9 +118,27 @@ export default function DailyPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.resolve().then(() => {
+    Promise.resolve().then(async () => {
       if (cancelled) return;
-      const stored = localStorage.getItem("user-birth-profile");
+      let stored = localStorage.getItem("user-birth-profile");
+      if (!stored) {
+        try {
+          const profRes = await fetch("/api/profile");
+          if (profRes.ok) {
+            const profData = await profRes.json();
+            if (profData?.birthProfile) {
+              localStorage.setItem("user-birth-profile", JSON.stringify(profData.birthProfile));
+              if (profData.chart) {
+                localStorage.setItem("user-manse-chart", JSON.stringify(profData.chart));
+              }
+              stored = JSON.stringify(profData.birthProfile);
+            }
+          }
+        } catch {
+          // Ignore DB hydration failure and fall through to onboarding redirect
+        }
+      }
+      if (cancelled) return;
       if (!stored) {
         router.push("/app/onboarding");
         return;
@@ -258,13 +276,15 @@ export default function DailyPage() {
         });
       }
 
+      const persistedVibeCheckIn = vibeCheckInId ? { ...vibeCheckIn, id: vibeCheckInId } : vibeCheckIn;
+
       const requestId = `daily-${Date.now()}`;
       const forecastRequest = {
         id: requestId,
         type: "daily",
         birthProfile: profile,
         chartResult,
-        vibeCheckIn,
+        vibeCheckIn: persistedVibeCheckIn,
         vibeCheckInId,
         sleepHours,
         currentFocus: activeFocuses,
@@ -272,7 +292,7 @@ export default function DailyPage() {
       };
 
       localStorage.setItem("last-forecast-request", JSON.stringify(forecastRequest));
-      localStorage.setItem("last-vibe-checkin", JSON.stringify(vibeCheckIn));
+      localStorage.setItem("last-vibe-checkin", JSON.stringify(persistedVibeCheckIn));
       localStorage.setItem("user-manse-chart", JSON.stringify(chartResult));
 
       // Save to vibe history for trend tracking

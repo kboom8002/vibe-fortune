@@ -268,10 +268,10 @@ export function buildVibeTunePrompt(profile: VibeTuneProfile): string {
 // Rewrite Schemas
 // ---------------------------------------------------------------------------
 
-const RewrittenForecastSchema = z.object({
-  outputMarkdown: z.string().min(1),
-  grade: z.string().optional(),
-  oneLineConclusion: z.string().optional(),
+export const RewrittenForecastSchema = z.object({
+  outputMarkdown: z.string(),
+  grade: z.string().nullable(),
+  oneLineConclusion: z.string().nullable(),
 });
 
 type RewrittenForecast = z.infer<typeof RewrittenForecastSchema>;
@@ -313,10 +313,10 @@ export async function rewriteWithVibeTune(
 
   const fallback: RewrittenForecast = {
     outputMarkdown: markdown,
-    grade: typeof originalForecast.grade === "string" ? originalForecast.grade : undefined,
+    grade: typeof originalForecast.grade === "string" ? originalForecast.grade : null,
     oneLineConclusion: typeof originalForecast.oneLineConclusion === "string"
       ? originalForecast.oneLineConclusion
-      : undefined,
+      : null,
   };
 
   const rewritten = await llmProvider.generateStructuredOutput(
@@ -330,7 +330,7 @@ export async function rewriteWithVibeTune(
   // Merge: overwrite only narrative fields, keep everything else from original
   return {
     ...originalForecast,
-    outputMarkdown: rewritten.outputMarkdown,
+    outputMarkdown: rewritten.outputMarkdown?.trim() ? rewritten.outputMarkdown : markdown,
     ...(rewritten.grade != null ? { grade: rewritten.grade } : {}),
     ...(rewritten.oneLineConclusion != null ? { oneLineConclusion: rewritten.oneLineConclusion } : {}),
     vibeTuneApplied: true,

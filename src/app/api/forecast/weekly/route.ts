@@ -8,6 +8,8 @@ import { llmProvider } from "@/lib/llm/provider";
 import { calculateDailyLuckRange, calculateChart } from "@/lib/manse";
 import { STEM_ELEMENTS, type HeavenlyStem } from "@/lib/manse/constants";
 
+export const maxDuration = 60;
+
 // ── Element interaction helpers (deterministic, no LLM) ──
 
 type FiveElement = "wood" | "fire" | "earth" | "metal" | "water";
@@ -159,8 +161,13 @@ export async function POST(request: Request) {
       };
     }
 
+    const resolvedVibeId =
+      (typeof body.vibeCheckInId === "string" && body.vibeCheckInId.trim()) ||
+      (typeof body.vibeCheckIn?.id === "string" && body.vibeCheckIn.id.trim()) ||
+      "ephemeral-vibe";
+
     const parsedVibe = vibeCheckIn ? {
-      id: crypto.randomUUID(),
+      id: resolvedVibeId,
       userId,
       valence: vibeCheckIn.valence ?? 5,
       arousal: vibeCheckIn.arousal ?? 5,

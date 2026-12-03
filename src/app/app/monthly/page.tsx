@@ -7,6 +7,7 @@ import { GapAnalysisPanel } from "@/components/gap-analysis-panel";
 import { VibePrescriptionPanel } from "@/components/vibe-prescription-panel";
 import DisclaimerBanner from "@/components/DisclaimerBanner";
 import { calculateDailyLuckRange } from "@/lib/manse";
+import { TrialUpgradeBanner } from "@/components/TrialUpgradeBanner";
 
 // ── Types for 4-week breakdown ──
 type FiveElement = "wood" | "fire" | "earth" | "metal" | "water";
@@ -95,6 +96,7 @@ export default function MonthlyPage() {
   const [weeklyBreakdown, setWeeklyBreakdown] = useState<WeekBreakdown[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [trialBanner, setTrialBanner] = useState<{ message: string; upgradeUrl: string } | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -217,6 +219,15 @@ export default function MonthlyPage() {
             generateLocalMonthly();
           }
         } else {
+          if (res.status === 403) {
+            const errJson = await res.json().catch(() => ({}));
+            if (errJson?.code === "TRIAL_LIMIT_REACHED") {
+              setTrialBanner({
+                message: errJson.error || "무료 1회 체험이 완료되었습니다. 회원가입으로 기존 기록을 승계하고 심층 월간 분석을 이어서 보세요.",
+                upgradeUrl: errJson.upgradeUrl || "/auth/sign-up?upgrade=1",
+              });
+            }
+          }
           generateLocalMonthly();
           generateLocalWeeklyBreakdown();
         }
@@ -319,6 +330,8 @@ export default function MonthlyPage() {
             월간 분석 포트폴리오
           </h1>
         </div>
+
+        <TrialUpgradeBanner banner={trialBanner} />
 
         <div className="space-y-6">
           {/* 4-Week Strategy Calendar & Heatmap */}

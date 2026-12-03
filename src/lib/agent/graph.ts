@@ -630,21 +630,29 @@ export async function VibeEstimatorNode(state: VibeFortuneAgentState): Promise<P
       const estimatorPrompt = loadPrompt("vibe_estimator");
 
       const MsgVibeExtractionSchema = z.object({
-        valence: z.number().min(0).max(10),
-        arousal: z.number().min(0).max(10),
-        energy: z.number().min(0).max(10),
-        focus: z.number().min(0).max(10),
-        socialLoad: z.number().min(0).max(10),
+        valence: z.number(),
+        arousal: z.number(),
+        energy: z.number(),
+        focus: z.number(),
+        socialLoad: z.number(),
       });
 
       const fallbackMsgVibe = { ...historyVibe };
 
-      messageVibe = await llmProvider.generateStructuredOutput(
-        `User Message: "${userMessage}"\n\n위 메시지를 분석하여 5대 바이브 차원 점수 JSON을 반환하세요.`,
+      const rawMsgVibe = await llmProvider.generateStructuredOutput(
+        `User Message: "${userMessage}"\n\n위 메시지를 분석하여 5대 바이브 차원 점수(0~10) JSON을 반환하세요.`,
         estimatorPrompt,
         MsgVibeExtractionSchema,
         fallbackMsgVibe
       );
+      const clamp0to10 = (v: number) => (Number.isFinite(v) ? Math.min(10, Math.max(0, v)) : 5);
+      messageVibe = {
+        valence: clamp0to10(rawMsgVibe.valence),
+        arousal: clamp0to10(rawMsgVibe.arousal),
+        energy: clamp0to10(rawMsgVibe.energy),
+        focus: clamp0to10(rawMsgVibe.focus),
+        socialLoad: clamp0to10(rawMsgVibe.socialLoad),
+      };
     } catch (e) {
       console.warn("[VibeEstimatorNode] LLM vibe extraction failed, using history/saju baseline.", e);
     }
@@ -952,15 +960,15 @@ export async function ContextTensorBuilderNode(state: VibeFortuneAgentState): Pr
 
 // 9. ConceptCanonicalizerNode
 // Zod schema for the LLM's concept canonicalization output (subset without IDs/timestamps)
-const ConceptCanonLLMOutputSchema = z.object({
-  coreConceptState: z.string().min(1),
+export const ConceptCanonLLMOutputSchema = z.object({
+  coreConceptState: z.string(),
   activeConcepts: z.array(z.string()),
   suppressedConcepts: z.array(z.string()),
   conceptGaps: z.array(z.string()),
   evidenceGaps: z.array(z.string()),
   boundaryGaps: z.array(z.string()),
   conversionGaps: z.array(z.string()),
-  confidence: z.number().min(0).max(1),
+  confidence: z.number(),
 });
 
 export async function ConceptCanonicalizerNode(state: VibeFortuneAgentState): Promise<Partial<VibeFortuneAgentState>> {
@@ -1135,8 +1143,13 @@ export async function ConceptCanonicalizerNode(state: VibeFortuneAgentState): Pr
       ConceptCanonLLMOutputSchema,
       fallbackLLMOutput
     );
+    const clampedConfidence = Number.isFinite(generated.confidence)
+      ? Math.min(1, Math.max(0, generated.confidence))
+      : fallbackLLMOutput.confidence;
     llmResult = {
       ...generated,
+      coreConceptState: generated.coreConceptState?.trim() || fallbackLLMOutput.coreConceptState,
+      confidence: clampedConfidence,
       activeConcepts: Array.from(new Set([...canonicalActive, ...(generated.activeConcepts || [])])),
       conceptGaps: generated.conceptGaps?.length ? generated.conceptGaps : fallbackLLMOutput.conceptGaps,
       evidenceGaps: generated.evidenceGaps?.length ? generated.evidenceGaps : fallbackLLMOutput.evidenceGaps,
@@ -1639,32 +1652,32 @@ export async function PolicyBinderNode(state: VibeFortuneAgentState): Promise<Pa
 }
 
 // 13. ForecastWriterNode
-// Zod schema for the LLM's forecast writer output
+// Zod schema for the LLM's forecast writer output (OpenAI Strict JSON Schema compatible)
 const DomainForecastLLMSchema = z.object({
   domain: z.enum(["business_finance", "relationship_love", "health_recovery",
                    "learning_writing_research", "reputation_branding", "risk_legal_safety"]),
-  headline: z.string().min(5),
-  narrative: z.string().min(50),
+  headline: z.string(),
+  narrative: z.string(),
   elementInfluence: z.enum(["wood", "fire", "earth", "metal", "water"]),
-  activatedConcepts: z.array(z.string()).default([]),
+  activatedConcepts: z.array(z.string()),
   riskLevel: z.enum(["low", "medium", "high"]),
   policyMode: z.enum(["Expansion", "Consolidation", "Cleanup", "Recovery"]),
-  requiredActions: z.array(z.string()).default([]),
-  forbiddenActions: z.array(z.string()).default([]),
+  requiredActions: z.array(z.string()),
+  forbiddenActions: z.array(z.string()),
 });
 
-const ForecastWriterLLMOutputSchema = z.object({
-  summary: z.string().min(1),
-  conceptStateDescription: z.string().min(1),
-  actionPolicyExplanation: z.string().min(1),
-  vibeInterpretation: z.string().optional(),
-  riskNarrative: z.string().optional(),
-  reflectionQuestion: z.string().optional(),
-  outputMarkdown: z.string().min(1),
+export const ForecastWriterLLMOutputSchema = z.object({
+  summary: z.string(),
+  conceptStateDescription: z.string(),
+  actionPolicyExplanation: z.string(),
+  vibeInterpretation: z.string().nullable(),
+  riskNarrative: z.string().nullable(),
+  reflectionQuestion: z.string().nullable(),
+  outputMarkdown: z.string(),
   // Rich output fields for SOTA 6-domain forecast
-  structuralPriorSummary: z.string().optional(),
-  vibeSummary: z.string().optional(),
-  domainForecasts: z.array(DomainForecastLLMSchema).optional(),
+  structuralPriorSummary: z.string().nullable(),
+  vibeSummary: z.string().nullable(),
+  domainForecasts: z.array(DomainForecastLLMSchema).nullable(),
 });
 
 function buildBestTimeWindows(
@@ -2022,11 +2035,17 @@ ${bestTimeWindows.map(w => `- **${w.window}** (${w.mode}): ${w.focus}`).join("\n
       "Do NOT produce deterministic predictions. Use structural prior language.",
     ].join("\n");
 
-    const fallbackLLMOutput = {
+    const fallbackLLMOutput: z.infer<typeof ForecastWriterLLMOutputSchema> = {
       summary: fallbackOutputJson.summary,
       conceptStateDescription: fallbackOutputJson.conceptStateDescription,
       actionPolicyExplanation: fallbackOutputJson.actionPolicyExplanation,
+      vibeInterpretation: null,
+      riskNarrative: null,
+      reflectionQuestion: null,
       outputMarkdown: fallbackOutputMarkdown,
+      structuralPriorSummary: null,
+      vibeSummary: null,
+      domainForecasts: null,
     };
 
     const llmResult = await llmProvider.generateStructuredOutput(
@@ -2344,19 +2363,53 @@ export async function PersistenceNode(state: VibeFortuneAgentState): Promise<Par
       const targetDateRaw = state.input?.targetDate || new Date().toISOString().split("T")[0];
       const targetDate = /^\d{4}-\d{2}$/.test(targetDateRaw) ? `${targetDateRaw}-01` : targetDateRaw;
 
-      // 1. Upsert forecast request
-      if (state.birthProfile) {
-        await supabase.from("forecast_requests").upsert({
-          id: state.requestId,
-          user_id: userId,
-          mode: state.input?.forecastScope || "daily",
-          target_date: targetDate,
-          current_focus: state.contextTensor?.domainAxis || [],
-          user_message: state.input?.userMessage || null,
-          birth_profile_id: isValidUuid(state.birthProfile.id) ? state.birthProfile.id : null,
-          vibe_checkin_id: isValidUuid(state.vibeCheckIn?.id) ? state.vibeCheckIn!.id : null,
-          created_at: new Date().toISOString(),
-        });
+      // 1. Resolve verified FK references before upserting forecast_requests
+      // Unsaved client-side IDs (e.g. demo birthProfile or unsaved vibeCheckIn) would
+      // violate PostgreSQL foreign keys and cascade-fail forecast_outputs/safety_events.
+      let verifiedBirthProfileId: string | null = null;
+      if (isValidUuid(state.birthProfile?.id)) {
+        try {
+          const { data: bpRow } = await supabase
+            .from("birth_profiles")
+            .select("id")
+            .eq("id", state.birthProfile!.id)
+            .eq("user_id", userId)
+            .maybeSingle();
+          verifiedBirthProfileId = bpRow?.id ?? null;
+        } catch {
+          verifiedBirthProfileId = null;
+        }
+      }
+
+      let verifiedVibeCheckInId: string | null = null;
+      if (isValidUuid(state.vibeCheckIn?.id)) {
+        try {
+          const { data: vcRow } = await supabase
+            .from("vibe_checkins")
+            .select("id")
+            .eq("id", state.vibeCheckIn!.id)
+            .eq("user_id", userId)
+            .maybeSingle();
+          verifiedVibeCheckInId = vcRow?.id ?? null;
+        } catch {
+          verifiedVibeCheckInId = null;
+        }
+      }
+
+      const { error: reqError } = await supabase.from("forecast_requests").upsert({
+        id: state.requestId,
+        user_id: userId,
+        mode: state.input?.forecastScope || "daily",
+        target_date: targetDate,
+        current_focus: state.contextTensor?.domainAxis || [],
+        user_message: state.input?.userMessage || null,
+        birth_profile_id: verifiedBirthProfileId,
+        vibe_checkin_id: verifiedVibeCheckInId,
+        created_at: new Date().toISOString(),
+      });
+
+      if (reqError) {
+        console.error("[PersistenceNode] Error saving forecast request to Supabase:", reqError);
       }
 
       // 2. Upsert context tensor

@@ -146,7 +146,7 @@ export default function BirthProfileSetupPage() {
     } catch {
       // ignore storage errors
     }
-    router.push("/app/daily");
+    window.location.assign("/app/daily");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -249,8 +249,8 @@ export default function BirthProfileSetupPage() {
         return;
       }
 
-      // Redirect to Daily Loop!
-      router.push("/app/daily");
+      // Redirect to Daily Loop using fresh document load so auth session & router cache stay consistent!
+      window.location.assign("/app/daily");
     } catch (err: unknown) {
       setError((err instanceof Error ? err.message : undefined) || "프로필 설정 과정에서 오류가 발생했습니다.");
     } finally {

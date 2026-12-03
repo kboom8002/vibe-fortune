@@ -14,6 +14,13 @@ import {
   analyzeInteractions,
   analyzeDivineKillers,
 } from "@/lib/manse";
+import {
+  STEM_ELEMENTS,
+  BRANCH_MAIN_ELEMENTS,
+  STEM_POLARITIES,
+  type HeavenlyStem,
+  type EarthlyBranch,
+} from "@/lib/manse/constants";
 import { DomainForecastCard } from "@/components/domain-forecast-card";
 import { GapAnalysisPanel } from "@/components/gap-analysis-panel";
 import { VibePrescriptionPanel } from "@/components/vibe-prescription-panel";
@@ -48,30 +55,47 @@ import {
   Layers,
 } from "lucide-react";
 
-// 오행 컬러 매핑
+// 오행 컬러 매핑 (한글/한자/영문 키 모두 지원)
 const ELEMENT_COLORS: Record<string, string> = {
   "목": "text-green-400",
   "木": "text-green-400",
+  wood: "text-green-400",
   "화": "text-rose-400",
   "火": "text-rose-400",
+  fire: "text-rose-400",
   "토": "text-amber-400",
   "土": "text-amber-400",
+  earth: "text-amber-400",
   "금": "text-zinc-300",
   "金": "text-zinc-300",
+  metal: "text-zinc-300",
   "수": "text-sky-400",
   "水": "text-sky-400",
+  water: "text-sky-400",
 };
 const ELEMENT_BG: Record<string, string> = {
   "목": "bg-green-500/10 border-green-500/30",
   "木": "bg-green-500/10 border-green-500/30",
+  wood: "bg-green-500/10 border-green-500/30",
   "화": "bg-rose-500/10 border-rose-500/30",
   "火": "bg-rose-500/10 border-rose-500/30",
+  fire: "bg-rose-500/10 border-rose-500/30",
   "토": "bg-amber-500/10 border-amber-500/30",
   "土": "bg-amber-500/10 border-amber-500/30",
+  earth: "bg-amber-500/10 border-amber-500/30",
   "금": "bg-zinc-500/10 border-zinc-500/30",
   "金": "bg-zinc-500/10 border-zinc-500/30",
+  metal: "bg-zinc-500/10 border-zinc-500/30",
   "수": "bg-sky-500/10 border-sky-500/30",
   "水": "bg-sky-500/10 border-sky-500/30",
+  water: "bg-sky-500/10 border-sky-500/30",
+};
+const ELEMENT_LABELS: Record<string, string> = {
+  wood: "목(木)",
+  fire: "화(火)",
+  earth: "토(土)",
+  metal: "금(金)",
+  water: "수(水)",
 };
 
 type ResultTab = "action" | "domains" | "prior" | "all";
@@ -358,6 +382,7 @@ export default function ForecastResultPage() {
           currentFocus: focusArray,
           userMessage: vibeData?.oneLineEvent || undefined,
           vibeCheckIn: vibeData,
+          vibeCheckInId: typeof vibeData?.id === "string" ? vibeData.id : undefined,
           birthProfile: profileData,
           providedChart: profileData?.providedChart || undefined,
           personalContext,
@@ -1473,21 +1498,25 @@ export default function ForecastResultPage() {
                   <div className="grid grid-cols-4 gap-4 text-center">
                     {(["year", "month", "day", "hour"] as const).map((pillar) => {
                       const p = pillars[pillar];
-                      const stemEl = (p as unknown as { stemElement?: string }).stemElement || "earth" || "";
-                      const branchEl = (p as unknown as { branchElement?: string }).branchElement || "earth" || "";
+                      const stemEl = STEM_ELEMENTS[p.stem as HeavenlyStem] || "earth";
+                      const branchEl = BRANCH_MAIN_ELEMENTS[p.branch as EarthlyBranch] || "earth";
+                      const polarity = STEM_POLARITIES[p.stem as HeavenlyStem];
+                      const polarityLabel = polarity === "yang" ? "양(+)" : polarity === "yin" ? "음(-)" : "";
+                      const stemElLabel = ELEMENT_LABELS[stemEl] || stemEl;
+                      const branchElLabel = ELEMENT_LABELS[branchEl] || branchEl;
                       const label = pillar === "year" ? "년주" : pillar === "month" ? "월주" : pillar === "day" ? "일주" : "시주";
                       return (
                         <div key={pillar} className="space-y-2">
                           <span className="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">{label}</span>
                           <div className={`p-4 rounded-2xl border ${ELEMENT_BG[stemEl] || "bg-zinc-800/30 border-zinc-700/50"}`}>
                             <div className={`text-2xl font-bold ${ELEMENT_COLORS[stemEl] || "text-zinc-300"}`}>{p.stem}</div>
-                            <div className="text-[10px] text-zinc-500 mt-1">
-                              {stemEl} ({(p as unknown as { stemPolarity?: string }).stemPolarity === "양" ? "+" : "-"})
+                            <div className="text-[10px] text-zinc-400 mt-1">
+                              {stemElLabel} {polarityLabel}
                             </div>
                           </div>
                           <div className={`p-4 rounded-2xl border ${ELEMENT_BG[branchEl] || "bg-zinc-800/30 border-zinc-700/50"}`}>
                             <div className={`text-2xl font-bold ${ELEMENT_COLORS[branchEl] || "text-zinc-300"}`}>{p.branch}</div>
-                            <div className="text-[10px] text-zinc-500 mt-1">{branchEl}</div>
+                            <div className="text-[10px] text-zinc-400 mt-1">{branchElLabel}</div>
                           </div>
                         </div>
                       );
@@ -1509,7 +1538,7 @@ export default function ForecastResultPage() {
                                 ELEMENT_BG[element] || "bg-zinc-800/30 border-zinc-700/50"
                               }`}
                             >
-                              <div className={`text-lg font-bold ${ELEMENT_COLORS[element] || "text-zinc-300"}`}>{element}</div>
+                              <div className={`text-base font-bold ${ELEMENT_COLORS[element] || "text-zinc-300"}`}>{ELEMENT_LABELS[element] || element}</div>
                               <div className="text-xs text-zinc-500">{count as number}</div>
                             </div>
                           )
@@ -1532,6 +1561,8 @@ export default function ForecastResultPage() {
                       const currentAge = Math.max(1, nowYear - birthYear);
                       const current =
                         luckPeriods.find((p) => currentAge >= p.startAge && currentAge < p.startAge + 10) || luckPeriods[0];
+                      const mlStemEl = current?.stemElement || (current?.stem ? STEM_ELEMENTS[current.stem as HeavenlyStem] : undefined) || "earth";
+                      const mlBranchEl = current?.branchElement || (current?.branch ? BRANCH_MAIN_ELEMENTS[current.branch as EarthlyBranch] : undefined) || "earth";
                       return (
                         <div className="p-6 rounded-3xl bg-zinc-900/30 border border-zinc-800/80 backdrop-blur-md space-y-4">
                           <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider flex items-center gap-2">
@@ -1542,17 +1573,15 @@ export default function ForecastResultPage() {
                             <div className="flex items-center gap-4">
                               <div
                                 className={`p-4 rounded-2xl border text-center ${
-                                  ELEMENT_BG[current.stemElement || "earth"] || "bg-zinc-800/30 border-zinc-700/50"
+                                  ELEMENT_BG[mlStemEl] || "bg-zinc-800/30 border-zinc-700/50"
                                 }`}
                               >
-                                <div className={`text-xl font-bold ${ELEMENT_COLORS[current.stemElement || "earth"] || "text-zinc-300"}`}>
+                                <div className={`text-xl font-bold ${ELEMENT_COLORS[mlStemEl] || "text-zinc-300"}`}>
                                   {current.ganzhi || `${current.stem || ""}${current.branch || ""}`}
                                 </div>
-                                {current.stemElement && (
-                                  <div className="text-[10px] text-zinc-500">
-                                    {current.stemElement} · {current.branchElement}
-                                  </div>
-                                )}
+                                <div className="text-[10px] text-zinc-400">
+                                  {ELEMENT_LABELS[mlStemEl] || mlStemEl} · {ELEMENT_LABELS[mlBranchEl] || mlBranchEl}
+                                </div>
                               </div>
                               <div className="text-xs text-zinc-400 space-y-1">
                                 <p className="font-medium text-zinc-200">
@@ -1572,6 +1601,8 @@ export default function ForecastResultPage() {
                     {annualLuck &&
                       (() => {
                         const alPillar = (annualLuck.pillar || annualLuck) as { stem?: string; branch?: string; label?: string; stemElement?: string; branchElement?: string };
+                        const alStemEl = alPillar.stemElement || (alPillar.stem ? STEM_ELEMENTS[alPillar.stem as HeavenlyStem] : undefined) || "earth";
+                        const alBranchEl = alPillar.branchElement || (alPillar.branch ? BRANCH_MAIN_ELEMENTS[alPillar.branch as EarthlyBranch] : undefined) || "earth";
                         return (
                           <div className="p-6 rounded-3xl bg-zinc-900/30 border border-zinc-800/80 backdrop-blur-md space-y-4">
                             <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider flex items-center gap-2">
@@ -1581,17 +1612,15 @@ export default function ForecastResultPage() {
                             <div className="flex items-center gap-4">
                               <div
                                 className={`p-4 rounded-2xl border text-center ${
-                                  ELEMENT_BG[alPillar.stemElement || "earth"] || "bg-zinc-800/30 border-zinc-700/50"
+                                  ELEMENT_BG[alStemEl] || "bg-zinc-800/30 border-zinc-700/50"
                                 }`}
                               >
-                                <div className={`text-xl font-bold ${ELEMENT_COLORS[alPillar.stemElement || "earth"] || "text-zinc-300"}`}>
+                                <div className={`text-xl font-bold ${ELEMENT_COLORS[alStemEl] || "text-zinc-300"}`}>
                                   {alPillar.label || `${alPillar.stem || ""}${alPillar.branch || ""}`}
                                 </div>
-                                {alPillar.stemElement && (
-                                  <div className="text-[10px] text-zinc-500">
-                                    {alPillar.stemElement} · {alPillar.branchElement}
-                                  </div>
-                                )}
+                                <div className="text-[10px] text-zinc-400">
+                                  {ELEMENT_LABELS[alStemEl] || alStemEl} · {ELEMENT_LABELS[alBranchEl] || alBranchEl}
+                                </div>
                               </div>
                               <div className="text-xs text-zinc-400">
                                 <p>올해의 흐름을 지배하는 기운</p>

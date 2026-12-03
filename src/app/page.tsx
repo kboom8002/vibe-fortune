@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -25,7 +24,6 @@ import {
 } from "lucide-react";
 
 export default function Home() {
-  const router = useRouter();
   const [showPrinciples, setShowPrinciples] = useState(false);
   const [hasProfile, setHasProfile] = useState(false);
   const [startingTrial, setStartingTrial] = useState(false);
@@ -63,7 +61,7 @@ export default function Home() {
     setTrialError("");
     try {
       await ensureTrialUser();
-      router.push(hasProfile ? "/app/daily" : "/app/onboarding/birth");
+      window.location.assign(hasProfile ? "/app/daily" : "/app/onboarding/birth");
     } catch {
       setTrialError("무료 체험 세션을 시작할 수 없습니다. 회원가입 후 이용해 주세요.");
       setStartingTrial(false);
@@ -95,8 +93,8 @@ export default function Home() {
       localStorage.setItem("user-birth-profile", JSON.stringify(sampleProfile));
       localStorage.setItem("user-manse-chart", JSON.stringify(chart));
 
-      // Best-effort persist sample profile to Supabase under the anonymous RLS user
-      fetch("/api/profile/birth", {
+      // Best-effort persist sample profile to Supabase under the anonymous RLS user before hard navigation
+      await fetch("/api/profile/birth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -107,7 +105,7 @@ export default function Home() {
         }),
       }).catch(() => {});
 
-      router.push("/app/daily");
+      window.location.assign("/app/daily");
     } catch {
       setTrialError("무료 1회 체험 세션을 시작할 수 없습니다. 회원가입 페이지에서 계정을 만들어 주세요.");
       setStartingTrial(false);

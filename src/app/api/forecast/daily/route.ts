@@ -7,6 +7,8 @@ import { loadPrompt, getPromptVersions } from "@/lib/prompt-registry";
 import { requireAuthenticatedUser } from "@/lib/auth/guard";
 import { llmProvider } from "@/lib/llm/provider";
 
+export const maxDuration = 60;
+
 const DEFAULT_CALCULATION_POLICY = {
   yearBoundary: "lichun" as const,
   monthBoundary: "solar_terms" as const,
@@ -124,8 +126,13 @@ export async function POST(request: Request) {
       };
     }
 
+    const resolvedVibeId =
+      (typeof body.vibeCheckInId === "string" && body.vibeCheckInId.trim()) ||
+      (typeof body.vibeCheckIn?.id === "string" && body.vibeCheckIn.id.trim()) ||
+      "ephemeral-vibe";
+
     const parsedVibe = vibeCheckIn ? {
-      id: crypto.randomUUID(),
+      id: resolvedVibeId,
       userId,
       valence: vibeCheckIn.valence ?? 5,
       arousal: vibeCheckIn.arousal ?? 5,

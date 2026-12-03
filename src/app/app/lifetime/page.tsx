@@ -31,6 +31,7 @@ export default function LifetimePage() {
   const [data, setData] = useState<LifetimeData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [trialBanner, setTrialBanner] = useState<{ message: string; upgradeUrl: string } | null>(null);
 
   function generateLocalLifetime(chart: { dayMaster?: LifetimeData["dayMaster"]; fiveElementDistribution?: Record<string, number> }, profile: { birthDateTime?: string; birthDate?: string }) {
     const dm = chart.dayMaster || {};
@@ -64,7 +65,24 @@ export default function LifetimePage() {
   useEffect(() => {
     const fetchLifetime = async () => {
       try {
-        const storedProfile = localStorage.getItem("user-birth-profile");
+        let storedProfile = localStorage.getItem("user-birth-profile");
+        if (!storedProfile) {
+          try {
+            const profRes = await fetch("/api/profile");
+            if (profRes.ok) {
+              const profJson = await profRes.json();
+              if (profJson?.birthProfile) {
+                storedProfile = JSON.stringify(profJson.birthProfile);
+                localStorage.setItem("user-birth-profile", storedProfile);
+                if (profJson.chart) {
+                  localStorage.setItem("user-manse-chart", JSON.stringify(profJson.chart));
+                }
+              }
+            }
+          } catch {
+            /* ignore profile fetch fallback */
+          }
+        }
         if (!storedProfile) {
           setError("출생 정보가 없습니다. 먼저 온보딩을 완료해주세요.");
           setLoading(false);
@@ -82,6 +100,15 @@ export default function LifetimePage() {
           const d = await res.json();
           setData(d.lifetimeFortune);
         } else {
+          if (res.status === 403) {
+            const errJson = await res.json().catch(() => ({}));
+            if (errJson?.code === "TRIAL_LIMIT_REACHED") {
+              setTrialBanner({
+                message: errJson.error || "무료 1회 체험이 완료되었습니다. 회원가입으로 기존 기록을 승계하고 심층 인생 총운을 이어서 보세요.",
+                upgradeUrl: errJson.upgradeUrl || "/auth/sign-up?upgrade=1",
+              });
+            }
+          }
           const storedChart = localStorage.getItem("user-manse-chart");
           if (storedChart) {
             setData(generateLocalLifetime(JSON.parse(storedChart), profile));
@@ -143,6 +170,19 @@ export default function LifetimePage() {
 
       <main className="py-12 px-6 flex-1">
         <div className="max-w-4xl w-full mx-auto space-y-8 relative z-10">
+          {trialBanner && (
+            <div className="p-4 rounded-2xl bg-amber-950/35 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-amber-200 leading-relaxed">{trialBanner.message}</p>
+              <a
+                href={trialBanner.upgradeUrl}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs shrink-0"
+              >
+                계정 전환하고 계속 이용
+                <ArrowRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          )}
+
           {/* Header */}
           <div className="text-center space-y-3 border-b border-zinc-800/80 pb-8">
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
